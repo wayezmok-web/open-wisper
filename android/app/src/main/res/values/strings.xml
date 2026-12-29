@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OpenWisper</string>
+    <string name="title_activity_main">OpenWisper</string>
+    <string name="package_name">app.openwisper.mobile</string>
+    <string name="custom_url_scheme">app.openwisper.mobile</string>
+</resources>
