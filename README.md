@@ -1,8 +1,12 @@
 # OpenWisper
 
-OpenWisper is a free voice-dictation app for Linux, Windows, macOS, and Android. On the desktop it adds a small floating microphone bubble next to the text field you are typing in. It runs small speech models on your device, so audio is not sent to a server. It needs no account and no API key.
+OpenWisper is a free voice-dictation app. It runs as a full desktop app on Windows, macOS and Linux, and as an Android app. The desktop app has a small window with only two things: your settings and a clipboard list of every text you have dictated. A floating microphone bubble sits outside the app, on top of other windows.
+
+The speech models run on your device. Audio is not sent to a server. It needs no account and no API key.
 
 ## The floating bubble
+
+The bubble is its own window. It is separate from the app window, stays on top of other apps and does not appear in the taskbar.
 
 1. Click inside a supported text field. A small glass microphone bubble appears next to the field. It hides again when the field loses focus.
 2. Click the bubble. The first time, OpenWisper asks **Use the microphone?** and you press **Allow**.
@@ -11,20 +15,27 @@ OpenWisper is a free voice-dictation app for Linux, Windows, macOS, and Android.
 5. Review the editable text. **Confirm** inserts it into the original window. **Decline** discards it and leaves the field unchanged.
 6. If the original window is gone, the text is copied to the clipboard and stays on screen so you can paste it yourself.
 
-The bubble is placed just below the focused field, aligned to its right edge. If there is no room below, it goes above the field. It always stays inside the visible screen.
+The bubble is placed just below the focused field, aligned to its right edge. If there is no room below, it goes above the field. It always stays inside the visible screen. Closing or minimizing the app window does not stop the bubble; the tray icon keeps the app running.
 
-### Settings, clipboard and updates
+## The app window
 
-Open the settings sheet from the tray menu (**Settings…**, **Clipboard history…**, **Check for updates…**), right-click the bubble, or use the Settings panel in Studio. It contains only:
+The main window opens at start and contains only:
 
-- **Size**: bubble size from 44 to 72 px.
-- **Opacity**: from 40% to 100%.
-- **Clipboard**: every transcription the app has produced, including declined ones, saved locally, newest first, with copy and clear. Later edits replace the saved take.
-- **Update**: the Update button checks the latest GitHub release and opens its page when a newer version is available. **Auto-update** checks once at start-up and shows the Download link when a newer version exists.
+- **Settings**: bubble size from 44 to 72 px, bubble opacity from 40% to 100%, **Update** and **Auto-update**.
+- **Clipboard**: every transcription the app has produced, including declined ones, saved locally, newest first, with copy and clear. Later edits replace the saved take. The list keeps up to 500 texts.
 
-Settings and clipboard history are saved in the Electron user-data folder. In the browser Studio, the clipboard list and the auto-update preference use this browser's local storage.
+The same settings are also in the bubble sheet: right-click the bubble, or use the tray menu entries **Settings…**, **Clipboard history…** and **Check for updates…**.
 
-### Screenshots
+- **Update** checks the latest GitHub release and opens its page when a newer version is available.
+- **Auto-update** checks once at start-up and shows the Download link when a newer version exists.
+- Settings and clipboard history are saved in the Electron user-data folder. In the browser and Android app they use local storage.
+- The app uses the small English model (about 27 MB) and clean text style by default. The model downloads once.
+
+## Screenshots
+
+![App window](docs/screenshots/app.jpg)
+
+*The desktop app window: settings and clipboard only.*
 
 ![Bubble](docs/screenshots/bubble.png)
 ![Listening bar](docs/screenshots/listening-bar.png)
@@ -33,13 +44,24 @@ Settings and clipboard history are saved in the Electron user-data folder. In th
 
 *Overlay views rendered from the built overlay UI in a headless browser test harness with a mocked desktop bridge.*
 
-![OpenWisper Studio](docs/screenshots/studio.png)
+![Browser and Android view](docs/screenshots/browser.jpg)
 
-*Studio: record or upload audio, run a local speech model, and shape the text.*
+*The browser and Android view: the same window plus one microphone button.*
+
+## Download
+
+Get the installers from the releases page: <https://github.com/wayezmok-web/open-wisper/releases/latest>
+
+- Windows: `.exe` installer
+- macOS: `.dmg` and `.zip`
+- Linux: `.AppImage` and `.deb`
+- Android: `.apk`
+
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.2.0_amd64.deb`.
 
 ## Linux requirements
 
-The bubble appears only when a compatible text field has focus. On Linux this uses the AT-SPI accessibility bus through `scripts/atspi-context.py`. Install:
+The bubble appears when a compatible text field has focus. On Linux this uses the AT-SPI accessibility bus through `scripts/atspi-context.py`. Install:
 
 ```bash
 sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core xdotool
@@ -55,14 +77,9 @@ sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core xdotool
 
 `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS) starts or stops recording. When the bubble is visible, it acts like clicking the bubble. Without text-field detection, the shortcut shows the bubble at the screen edge so it can still be used.
 
-## Speech models, styles and Studio
+## Speech and microphone
 
-The tray menu opens OpenWisper Studio: record or upload audio, choose a model and an output style, edit the result, copy it, or save it as a `.txt` file.
-
-- Models: **Quick** is the default, a small English model (about 27 MB) that runs on phones. **Global** is a multilingual model for other languages (about 39 MB).
-- Styles: **Raw**, **Clean**, **Email**, and **Bullets**.
-
-The first transcription downloads the chosen model once and caches it. The floating bubble uses the model and style saved in Studio with defaults Quick and Clean. The first time you press record in the desktop app, a small **Use the microphone?** prompt asks for microphone permission. On macOS the system prompt appears; on Android, Android asks for microphone permission.
+The app uses a small English speech model (about 27 MB) that runs on your device. It downloads once and is cached. The first time you press record, a small **Use the microphone?** prompt asks for microphone permission. On macOS the system prompt appears; on Android, Android asks for microphone permission.
 
 ## Setup
 
@@ -78,14 +95,6 @@ If the Electron download is skipped during install, run:
 node node_modules/electron/install.js
 ```
 
-### Browser Studio
-
-```bash
-npm run dev
-```
-
-Open <http://localhost:3000>. For a static build, run `npm run build`; the files go in `dist/`.
-
 ### Desktop app
 
 ```bash
@@ -98,12 +107,21 @@ For development with live reload:
 npm run desktop:dev
 ```
 
-To build an unpacked app or an installer for the system you are using:
+To build an installer for the system you are using:
 
 ```bash
-npm run desktop:pack
 npm run desktop:dist
 ```
+
+The installers go to `release/`.
+
+### Browser page
+
+```bash
+npm run dev
+```
+
+Open <http://localhost:3000>. This shows the same settings and clipboard window with one microphone button, because the floating bubble runs only in the desktop app. For a static build, run `npm run build`; the files go in `dist/`.
 
 ### Android app
 
@@ -115,7 +133,7 @@ Or build an APK for Android 8 or newer with JDK 21 and Android SDK 37:
 npm run android:apk
 ```
 
-The APK is written to `release/OpenWisper.apk`. The Android app contains the Studio. The floating bubble is desktop only.
+The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window plus the microphone button. The floating bubble is desktop only.
 
 ## Permissions for auto-paste
 
@@ -128,8 +146,9 @@ The APK is written to `release/OpenWisper.apk`. The Android app contains the Stu
 
 - Text insertion needs the original X11 window. On Wayland or when the window is closed, approved text goes to the clipboard with a notice.
 - The update button and the auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
-- Clipboard history keeps up to 500 transcriptions, including declined ones.
-- The Android app and a browser extension do not include the floating bubble workflow yet.
+- The Windows and macOS builds are not code-signed yet, so the system may show a warning on first start.
+- The Android app and the browser page do not include the floating bubble workflow yet.
+- The browser and Android app copy the text to the clipboard on Copy; they cannot insert into other apps.
 
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for what was tested and what was not.
 

@@ -665,7 +665,7 @@ function updateTrayMenu() {
     { label: 'Settings…', click: () => openSettings('main') },
     { label: 'Clipboard history…', click: () => openSettings('history') },
     { label: 'Check for updates…', click: () => openSettings('update') },
-    { label: 'Open OpenWisper Studio', click: () => openStudio() },
+    { label: 'Open OpenWisper', click: () => openStudio() },
     { type: 'separator' },
     { label: 'Quit OpenWisper', click: () => app.quit() },
   ]);
@@ -740,14 +740,14 @@ function buildApplicationMenu() {
     submenu: [
       { label: 'Dictate now', click: () => requestDictation() },
       { label: 'Settings…', click: () => openSettings('main') },
-      { label: 'Open OpenWisper Studio', click: () => openStudio() },
+      { label: 'Open OpenWisper', click: () => openStudio() },
     ],
   });
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-/* ---------- Studio window ---------- */
+/* ---------- Main window (settings and clipboard) ---------- */
 
 function openStudio() {
   if (studioWindow && !studioWindow.isDestroyed()) {
@@ -759,11 +759,11 @@ function openStudio() {
   if (!appBaseUrl) return;
 
   studioWindow = new BrowserWindow({
-    width: 1280,
-    height: 900,
-    minWidth: 900,
-    minHeight: 640,
-    title: 'OpenWisper Studio',
+    width: 480,
+    height: 720,
+    minWidth: 360,
+    minHeight: 520,
+    title: 'OpenWisper',
     icon: getAppIconPath(),
     backgroundColor: '#f3eee3',
     show: false,
@@ -794,7 +794,7 @@ function openStudio() {
     if (!isTrustedUrl(url)) event.preventDefault();
   });
   studioWindow.loadURL(`${appBaseUrl}/`).catch((error) => {
-    console.error('[OpenWisper] could not load Studio:', error);
+    console.error('[OpenWisper] could not load the main window:', error);
   });
 }
 
@@ -1171,6 +1171,7 @@ async function startApp() {
   createTray();
   registerShortcut();
   startContextWatcher();
+  openStudio();
   broadcastSettings();
 
   if (settings.autoUpdate) {
@@ -1186,8 +1187,8 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (app.isReady()) openSettings('main');
-    else app.whenReady().then(() => openSettings('main'));
+    if (app.isReady()) openStudio();
+    else app.whenReady().then(() => openStudio());
   });
 
   app.whenReady().then(startApp).catch((error) => {
@@ -1196,10 +1197,10 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('activate', () => {
-    if (app.isReady()) openSettings('main');
+    if (app.isReady()) openStudio();
   });
 
-  // The tray keeps the app alive even when the Studio window is closed.
+  // The tray keeps the app alive even when the main window is closed.
   app.on('window-all-closed', () => undefined);
 
   app.on('before-quit', () => {

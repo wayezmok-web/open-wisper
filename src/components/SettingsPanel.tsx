@@ -152,125 +152,118 @@ export function SettingsPanel() {
   }
 
   return (
-    <section className="settings-shell" aria-label="Settings and clipboard">
-      <div className="settings-panel">
+    <section className="app-panel" aria-label="Settings and clipboard">
+      <div className="app-settings">
         <div className="settings-head">
-          <span className="section-label">Settings</span>
+          <span className="app-section-title">Settings</span>
           <span className="settings-version">v{desktop?.version || APP_VERSION}</span>
         </div>
 
-        <div className="settings-grid">
-          <div className="settings-col">
-            {desktop && (
-              <>
-                <label className="settings-field">
-                  <span className="settings-row">
-                    <span>Size</span>
-                    <span className="settings-value">{desktop.bubbleSize} px</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={44}
-                    max={72}
-                    step={2}
-                    value={desktop.bubbleSize}
-                    onChange={(event) => void changeSetting({ bubbleSize: Number(event.target.value) })}
-                    aria-label="Bubble size"
-                  />
-                </label>
-                <label className="settings-field">
-                  <span className="settings-row">
-                    <span>Opacity</span>
-                    <span className="settings-value">{Math.round(desktop.bubbleOpacity * 100)}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={Math.round(desktop.bubbleOpacity * 100)}
-                    onChange={(event) =>
-                      void changeSetting({ bubbleOpacity: Number(event.target.value) / 100 })
-                    }
-                    aria-label="Bubble opacity"
-                  />
-                </label>
-              </>
-            )}
+        {desktop && (
+          <>
+            <label className="settings-field">
+              <span className="settings-row">
+                <span>Size</span>
+                <span className="settings-value">{desktop.bubbleSize} px</span>
+              </span>
+              <input
+                type="range"
+                min={44}
+                max={72}
+                step={2}
+                value={desktop.bubbleSize}
+                onChange={(event) => void changeSetting({ bubbleSize: Number(event.target.value) })}
+                aria-label="Bubble size"
+              />
+            </label>
+            <label className="settings-field">
+              <span className="settings-row">
+                <span>Opacity</span>
+                <span className="settings-value">{Math.round(desktop.bubbleOpacity * 100)}%</span>
+              </span>
+              <input
+                type="range"
+                min={40}
+                max={100}
+                step={1}
+                value={Math.round(desktop.bubbleOpacity * 100)}
+                onChange={(event) =>
+                  void changeSetting({ bubbleOpacity: Number(event.target.value) / 100 })
+                }
+                aria-label="Bubble opacity"
+              />
+            </label>
+          </>
+        )}
 
-            <div className="settings-update">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void runCheck()}
-                disabled={checking}
-              >
-                <Icon name="download" size={15} />
-                {checking ? 'Checking…' : 'Update'}
-              </button>
-              <label className="settings-auto">
-                <input
-                  type="checkbox"
-                  checked={autoUpdate}
-                  onChange={(event) => void toggleAuto(event.target.checked)}
-                />
-                Auto-update
-              </label>
-            </div>
+        <div className="settings-update">
+          <button type="button" className="btn" onClick={() => void runCheck()} disabled={checking}>
+            <Icon name="download" size={15} />
+            {checking ? 'Checking…' : 'Update'}
+          </button>
+          <label className="settings-auto">
+            <input
+              type="checkbox"
+              checked={autoUpdate}
+              onChange={(event) => void toggleAuto(event.target.checked)}
+            />
+            Auto-update
+          </label>
+        </div>
 
-            {update && (
-              <p className={`settings-note${update.ok ? '' : ' is-error'}`}>
-                {update.ok
-                  ? update.updateAvailable
-                    ? `Version ${update.latest} is available.`
-                    : `Up to date (v${update.current}).`
-                  : update.error}
-                {update.ok && update.updateAvailable && (
-                  <button
-                    type="button"
-                    className="settings-link"
-                    onClick={() => void openUpdatePage(api, update.url)}
-                  >
-                    Download
-                  </button>
-                )}
-              </p>
-            )}
-          </div>
-
-          <div className="settings-col settings-history">
-            <div className="settings-history-head">
-              <span>Clipboard</span>
+        {update && (
+          <p className={`settings-note${update.ok ? '' : ' is-error'}`}>
+            {update.ok
+              ? update.updateAvailable
+                ? `Version ${update.latest} is available.`
+                : `Up to date (v${update.current}).`
+              : update.error}
+            {update.ok && update.updateAvailable && (
               <button
                 type="button"
                 className="settings-link"
-                onClick={() => void clearAll()}
-                disabled={history.length === 0}
+                onClick={() => void openUpdatePage(api, update.url)}
               >
-                Clear
+                Download
               </button>
-            </div>
-            <div className="settings-history-list" aria-live="polite">
-              {history.length === 0 ? (
-                <p className="settings-empty">No texts yet.</p>
-              ) : (
-                history.map((item) => (
-                  <div className="settings-history-item" key={item.id}>
-                    <p>{item.text}</p>
-                    <button
-                      type="button"
-                      className="settings-copy"
-                      onClick={() => void copyItem(item)}
-                      aria-label="Copy text"
-                      title="Copy"
-                    >
-                      <Icon name={copiedId === item.id ? 'check' : 'copy'} size={14} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+            )}
+          </p>
+        )}
+      </div>
+
+      <div className="app-history settings-history">
+        <div className="settings-history-head">
+          <span className="app-section-title">
+            Clipboard{history.length > 0 ? ` (${history.length})` : ''}
+          </span>
+          <button
+            type="button"
+            className="settings-link"
+            onClick={() => void clearAll()}
+            disabled={history.length === 0}
+          >
+            Clear
+          </button>
+        </div>
+        <div className="settings-history-list" aria-live="polite">
+          {history.length === 0 ? (
+            <p className="settings-empty">No texts yet.</p>
+          ) : (
+            history.map((item) => (
+              <div className="settings-history-item" key={item.id}>
+                <p>{item.text}</p>
+                <button
+                  type="button"
+                  className="settings-copy"
+                  onClick={() => void copyItem(item)}
+                  aria-label="Copy text"
+                  title="Copy"
+                >
+                  <Icon name={copiedId === item.id ? 'check' : 'copy'} size={14} />
+                </button>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </section>
