@@ -44,7 +44,7 @@ function getPastePlan(platform, env = process.env) {
   if (platform === 'linux') {
     const xdotool = { file: 'xdotool', args: ['key', '--clearmodifiers', 'ctrl+v'] };
     const wtype = { file: 'wtype', args: ['-M', 'ctrl', '-k', 'v', '-m', 'ctrl'] };
-    const onWayland = Boolean(env.WAYLAND_DISPLAY);
+    const onWayland = Boolean(env.WAYLAND_DISPLAY) && !env.DISPLAY;
     return {
       label: 'Ctrl+V',
       attempts: onWayland ? [wtype, xdotool] : [xdotool, wtype],
@@ -52,6 +52,33 @@ function getPastePlan(platform, env = process.env) {
   }
 
   return null;
+}
+
+/**
+ * Bring the captured target window back to the front before pasting. Only X11
+ * window ids are supported today; when there is no usable target the caller
+ * falls back to the clipboard.
+ */
+function getFocusPlan(target, platform, env = process.env) {
+  if (platform !== 'linux') return null;
+  if (!target || !target.windowId) return null;
+  const onWayland = Boolean(env.WAYLAND_DISPLAY) && !env.DISPLAY;
+  if (onWayland) return null;
+  return [{ file: 'xdotool', args: ['windowactivate', '--sync', String(target.windowId)] }];
+}
+
+async function focusTarget(target, platform, runner = runCommand) {
+  const plan = getFocusPlan(target, platform);
+  if (!plan) return { ok: false, message: 'target-window-unavailable' };
+  for (const attempt of plan) {
+    try {
+      await runner(attempt.file, attempt.args);
+      return { ok: true, via: attempt.file };
+    } catch {
+      // Try the next plan entry.
+    }
+  }
+  return { ok: false, message: 'focus-failed' };
 }
 
 /**
@@ -99,4 +126,4 @@ async function pasteIntoActiveApp(platform, runner = runCommand) {
   };
 }
 
-module.exports = { getPastePlan, pasteIntoActiveApp, runCommand };
+module.exports = { getPastePlan, pasteIntoActiveApp, getFocusPlan, focusTarget, runCommand };

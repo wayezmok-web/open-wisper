@@ -2,7 +2,7 @@
   "name": "open-wisper",
   "private": true,
   "version": "1.1.0",
-  "description": "Free, private voice dictation for the browser and as a floating system-wide desktop square.",
+  "description": "Free, private voice dictation with a context-aware floating bubble on the desktop, plus a browser and Android Studio.",
   "author": "OpenWisper contributors",
   "license": "MIT",
   "type": "module",
@@ -80,6 +80,12 @@
       "category": "Utility",
       "synopsis": "Free, private voice dictation with a floating system-wide square",
       "description": "OpenWisper turns speech into text on your device with Whisper. It works in the browser and as a floating square on your desktop."
-    }
+    },
+    "extraResources": [
+      {
+        "from": "scripts/atspi-context.py",
+        "to": "scripts/atspi-context.py"
+      }
+    ]
   }
 }

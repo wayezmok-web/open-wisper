@@ -11,12 +11,24 @@ const {
   nativeImage,
   screen,
   session,
+  shell,
+  systemPreferences,
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createStaticServer } = require('./static-server.cjs');
-const { pasteIntoActiveApp } = require('./inserter.cjs');
-const { defaultOverlayPosition, expandedBounds, fitPosition } = require('./layout.cjs');
+const { pasteIntoActiveApp, focusTarget } = require('./inserter.cjs');
+const {
+  defaultOverlayPosition,
+  bubbleNearField,
+  anchorBounds,
+  centerPosition,
+} = require('./layout.cjs');
+const {
+  createContextWatcher,
+  contextHelperPath,
+  readActiveWindowId,
+} = require('./context.cjs');
 
 if (process.platform === 'linux') {
   // Lets Electron use the desktop portal for global shortcuts on Wayland.
@@ -28,17 +40,36 @@ const isMac = process.platform === 'darwin';
 const isDev = process.argv.includes('--dev');
 const DEV_URL = 'http://127.0.0.1:3000';
 // A fixed loopback port keeps the browser cache origin stable between launches,
-// so the downloaded Whisper model does not need to be fetched again.
+// so the downloaded speech model does not need to be fetched again.
 const APP_PORT = 47826;
 const SHORTCUT = 'CommandOrControl+Shift+Space';
-const COLLAPSED = Object.freeze({ width: 108, height: 108 });
-const EXPANDED = Object.freeze({ width: 376, height: 320 });
-const DEFAULT_SETTINGS = Object.freeze({
-  keepSquareVisible: true,
-  autoInsert: true,
-  overlayPosition: null,
+const ROOT_PAD = 8;
+const WINDOW_SIZES = Object.freeze({
+  bar: { width: 376, height: 88 },
+  review: { width: 392, height: 216 },
+  settings: { width: 372, height: 360 },
 });
-const VALID_PHASES = new Set(['idle', 'requesting', 'recording', 'processing', 'success', 'notice', 'error']);
+const DEFAULT_SETTINGS = Object.freeze({ bubbleSize: 52, bubbleOpacity: 0.92 });
+const MIN_BUBBLE_SIZE = 44;
+const MAX_BUBBLE_SIZE = 72;
+const MIN_OPACITY = 0.4;
+const MAX_OPACITY = 1;
+const HISTORY_LIMIT = 500;
+const RELEASES_API = 'https://api.github.com/repos/wayezmok-web/open-wisper/releases/latest';
+const RELEASES_URL = 'https://github.com/wayezmok-web/open-wisper/releases/latest';
+const VALID_PHASES = new Set([
+  'idle',
+  'permission',
+  'requesting',
+  'listening',
+  'processing',
+  'review',
+  'inserting',
+  'success',
+  'fallback',
+  'error',
+  'settings',
+]);
 
 let staticServer = null;
 let appBaseUrl = null;
@@ -46,15 +77,22 @@ let overlayWindow = null;
 let studioWindow = null;
 let tray = null;
 let settings = { ...DEFAULT_SETTINGS };
+let history = [];
 let overlayReady = false;
 let pendingCommand = null;
-let overlayPhase = 'idle';
-let overlayExpanded = false;
+let pendingSettings = null;
+let overlayState = { phase: 'idle', view: 'bubble' };
 let isQuitting = false;
 let clipboardRestoreTimer = null;
-let moveSaveTimer = null;
+let hideTimer = null;
+let contextWatcher = null;
+let contextSupported = false;
+let contextField = null;
+let capturedTarget = null;
+let windowIdRequest = 0;
+let lastBubbleBounds = null;
 
-/* ---------- Settings and labels ---------- */
+/* ---------- Settings, history and labels ---------- */
 
 function getShortcutLabel() {
   return isMac ? '⌘ + Shift + Space' : 'Ctrl + Shift + Space';
@@ -76,21 +114,26 @@ function getSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
 }
 
+function getHistoryPath() {
+  return path.join(app.getPath('userData'), 'history.json');
+}
+
+function normalizeBubbleSize(value) {
+  if (!Number.isFinite(value)) return DEFAULT_SETTINGS.bubbleSize;
+  return Math.round(Math.min(MAX_BUBBLE_SIZE, Math.max(MIN_BUBBLE_SIZE, value)));
+}
+
+function normalizeOpacity(value) {
+  if (!Number.isFinite(value)) return DEFAULT_SETTINGS.bubbleOpacity;
+  return Math.round(Math.min(MAX_OPACITY, Math.max(MIN_OPACITY, value)) * 100) / 100;
+}
+
 function loadSettings() {
   try {
-    const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), 'utf8'));
-    const position = parsed && parsed.overlayPosition;
+    const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), 'utf8')) || {};
     return {
-      keepSquareVisible:
-        typeof parsed.keepSquareVisible === 'boolean'
-          ? parsed.keepSquareVisible
-          : DEFAULT_SETTINGS.keepSquareVisible,
-      autoInsert:
-        typeof parsed.autoInsert === 'boolean' ? parsed.autoInsert : DEFAULT_SETTINGS.autoInsert,
-      overlayPosition:
-        position && Number.isFinite(position.x) && Number.isFinite(position.y)
-          ? { x: Math.round(position.x), y: Math.round(position.y) }
-          : null,
+      bubbleSize: normalizeBubbleSize(parsed.bubbleSize),
+      bubbleOpacity: normalizeOpacity(parsed.bubbleOpacity),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -107,12 +150,54 @@ function persistSettings() {
   }
 }
 
+function loadHistory() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(getHistoryPath(), 'utf8'));
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.text === 'string' && item.text.trim())
+      .slice(0, HISTORY_LIMIT)
+      .map((item) => ({
+        id: typeof item.id === 'string' ? item.id : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        text: item.text,
+        at: Number.isFinite(item.at) ? item.at : Date.now(),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function persistHistory() {
+  try {
+    const file = getHistoryPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(history, null, 2));
+  } catch (error) {
+    console.error('[OpenWisper] could not save the clipboard history:', error);
+  }
+}
+
+function addHistory(text) {
+  const value = typeof text === 'string' ? text : '';
+  if (!value.trim()) return;
+  history.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text: value,
+    at: Date.now(),
+  });
+  if (history.length > HISTORY_LIMIT) history.length = HISTORY_LIMIT;
+  persistHistory();
+  broadcastSettings();
+}
+
 function rendererSettings() {
   return {
-    autoInsert: settings.autoInsert,
-    keepSquareVisible: settings.keepSquareVisible,
+    bubbleSize: settings.bubbleSize,
+    bubbleOpacity: settings.bubbleOpacity,
+    historyCount: history.length,
     shortcutLabel: getShortcutLabel(),
     platform: process.platform,
+    contextAware: contextSupported,
   };
 }
 
@@ -122,93 +207,108 @@ function broadcastSettings() {
   }
 }
 
-function setSetting(key, value) {
-  if (key !== 'keepSquareVisible' && key !== 'autoInsert') return;
-  settings[key] = Boolean(value);
-  persistSettings();
-  updateTrayMenu();
-  broadcastSettings();
-
-  if (key === 'keepSquareVisible') {
-    if (settings.keepSquareVisible) {
-      showOverlay();
-    } else if (overlayPhase === 'idle' && overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow.hide();
+function setSettingPatch(patch) {
+  if (!patch || typeof patch !== 'object') return rendererSettings();
+  let changed = false;
+  if (patch.bubbleSize !== undefined) {
+    const next = normalizeBubbleSize(patch.bubbleSize);
+    if (next !== settings.bubbleSize) {
+      settings.bubbleSize = next;
+      changed = true;
     }
   }
+  if (patch.bubbleOpacity !== undefined) {
+    const next = normalizeOpacity(patch.bubbleOpacity);
+    if (next !== settings.bubbleOpacity) {
+      settings.bubbleOpacity = next;
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistSettings();
+    broadcastSettings();
+    applyOverlayState();
+  }
+  return rendererSettings();
 }
 
 /* ---------- Screen helpers ---------- */
 
-function workAreaAt(x, y) {
-  const display = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) });
-  return display.workArea;
+function collapsedWindowSize() {
+  const side = settings.bubbleSize + ROOT_PAD * 2;
+  return { width: side, height: side };
 }
 
-function getBasePosition() {
-  const fallback = defaultOverlayPosition(screen.getPrimaryDisplay().workArea, COLLAPSED);
-  const candidate = settings.overlayPosition || fallback;
-  const area = workAreaAt(candidate.x + COLLAPSED.width / 2, candidate.y + COLLAPSED.height / 2);
-  return fitPosition(candidate, COLLAPSED, area);
-}
-
-function applyOverlayBounds(expanded) {
-  if (!overlayWindow || overlayWindow.isDestroyed()) return;
-  const base = getBasePosition();
-  const area = workAreaAt(base.x + COLLAPSED.width / 2, base.y + COLLAPSED.height / 2);
-  const target = expanded
-    ? expandedBounds(base, COLLAPSED, EXPANDED, area)
-    : { x: base.x, y: base.y, width: COLLAPSED.width, height: COLLAPSED.height };
-
-  if (
-    !settings.overlayPosition ||
-    settings.overlayPosition.x !== base.x ||
-    settings.overlayPosition.y !== base.y
-  ) {
-    settings.overlayPosition = base;
-    persistSettings();
+function bubbleBaseBounds() {
+  const size = collapsedWindowSize();
+  if (contextField) {
+    const center = {
+      x: Math.round(contextField.x + contextField.width / 2),
+      y: Math.round(contextField.y + contextField.height / 2),
+    };
+    const display = screen.getDisplayNearestPoint(center);
+    const area = display.workArea;
+    const position = bubbleNearField(contextField, size, area);
+    return { x: position.x, y: position.y, width: size.width, height: size.height, area };
   }
+  const area = screen.getPrimaryDisplay().workArea;
+  const position = defaultOverlayPosition(area, size, 24);
+  return { x: position.x, y: position.y, width: size.width, height: size.height, area };
+}
 
-  overlayExpanded = expanded;
+function cursorWorkArea() {
+  const cursor = screen.getCursorScreenPoint();
+  return screen.getDisplayNearestPoint(cursor).workArea;
+}
+
+/** AT-SPI reports device pixels on X11; Electron uses device-independent pixels. */
+function toDipRect(rect) {
+  const point = {
+    x: Math.round(rect.x + rect.width / 2),
+    y: Math.round(rect.y + rect.height / 2),
+  };
+  let scale = 1;
+  try {
+    scale = screen.getDisplayNearestPoint(point).scaleFactor || 1;
+  } catch {
+    scale = 1;
+  }
+  if (scale === 1) {
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  }
+  return {
+    x: rect.x / scale,
+    y: rect.y / scale,
+    width: rect.width / scale,
+    height: rect.height / scale,
+  };
+}
+
+/* ---------- Overlay window state ---------- */
+
+function currentMode() {
+  if (overlayState.view === 'settings' || overlayState.phase === 'settings') return 'settings';
+  if (overlayState.phase === 'idle') return 'bubble';
+  if (overlayState.phase === 'review' || overlayState.phase === 'fallback' || overlayState.phase === 'error') {
+    return 'review';
+  }
+  return 'bar';
+}
+
+function withFixedBounds(bounds) {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
   overlayWindow.setResizable(true);
-  overlayWindow.setBounds(target);
+  overlayWindow.setBounds({
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    width: Math.round(bounds.width),
+    height: Math.round(bounds.height),
+  });
   overlayWindow.setResizable(false);
 }
 
-function handleOverlayMoved() {
-  if (overlayExpanded || !overlayWindow || overlayWindow.isDestroyed() || isQuitting) return;
-  if (moveSaveTimer) clearTimeout(moveSaveTimer);
-
-  moveSaveTimer = setTimeout(() => {
-    moveSaveTimer = null;
-    if (overlayExpanded || !overlayWindow || overlayWindow.isDestroyed()) return;
-
-    const bounds = overlayWindow.getBounds();
-    const area = workAreaAt(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-    const fitted = fitPosition({ x: bounds.x, y: bounds.y }, COLLAPSED, area);
-
-    // Snap the square back on screen if it was dragged past an edge.
-    if (fitted.x !== bounds.x || fitted.y !== bounds.y) {
-      overlayWindow.setResizable(true);
-      overlayWindow.setBounds({ x: fitted.x, y: fitted.y, ...COLLAPSED });
-      overlayWindow.setResizable(false);
-    }
-
-    if (
-      !settings.overlayPosition ||
-      settings.overlayPosition.x !== fitted.x ||
-      settings.overlayPosition.y !== fitted.y
-    ) {
-      settings.overlayPosition = fitted;
-      persistSettings();
-    }
-  }, 180);
-}
-
-/* ---------- Overlay window ---------- */
-
-function showOverlay() {
-  if (!overlayWindow || overlayWindow.isDestroyed() || !overlayReady) return;
+function showOverlayInactive() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
   overlayWindow.showInactive();
   try {
     overlayWindow.moveTop();
@@ -216,6 +316,138 @@ function showOverlay() {
     // Some Linux window managers ignore moveTop; alwaysOnTop still applies.
   }
 }
+
+function cancelHide() {
+  if (hideTimer) {
+    clearTimeout(hideTimer);
+    hideTimer = null;
+  }
+}
+
+function queueBubbleHide() {
+  if (hideTimer) return;
+  hideTimer = setTimeout(() => {
+    hideTimer = null;
+    if (!overlayWindow || overlayWindow.isDestroyed() || isQuitting) return;
+    if (currentMode() !== 'bubble') return;
+    if (contextField) return;
+    overlayWindow.hide();
+  }, 90);
+}
+
+function applyOverlayState() {
+  if (!overlayWindow || overlayWindow.isDestroyed() || isQuitting || !overlayReady) return;
+  const mode = currentMode();
+
+  if (mode === 'bubble') {
+    const canShow = Boolean(contextField) && !overlayWindow.isFocused();
+    if (!canShow) {
+      if (!contextField) queueBubbleHide();
+      else overlayWindow.hide();
+      return;
+    }
+    cancelHide();
+    const base = bubbleBaseBounds();
+    lastBubbleBounds = base;
+    withFixedBounds({ x: base.x, y: base.y, width: base.width, height: base.height });
+    showOverlayInactive();
+    return;
+  }
+
+  cancelHide();
+  let bounds;
+  if (mode === 'settings') {
+    if (contextField && lastBubbleBounds) {
+      bounds = anchorBounds(
+        lastBubbleBounds,
+        { width: lastBubbleBounds.width, height: lastBubbleBounds.height },
+        WINDOW_SIZES.settings,
+        lastBubbleBounds.area,
+      );
+    } else {
+      bounds = centerPosition(cursorWorkArea(), WINDOW_SIZES.settings);
+    }
+  } else {
+    const anchor = lastBubbleBounds || bubbleBaseBounds();
+    lastBubbleBounds = anchor;
+    const target = mode === 'review' ? WINDOW_SIZES.review : WINDOW_SIZES.bar;
+    bounds = anchorBounds(
+      anchor,
+      { width: anchor.width, height: anchor.height },
+      target,
+      anchor.area,
+    );
+  }
+
+  withFixedBounds(bounds);
+  if (mode === 'settings') {
+    overlayWindow.show();
+    overlayWindow.focus();
+  } else {
+    showOverlayInactive();
+  }
+}
+
+/* ---------- Text-field context ---------- */
+
+function handleContextField(rawField) {
+  if (overlayState.phase !== 'idle' || overlayState.view === 'settings') return;
+  if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isFocused()) return;
+
+  if (!rawField) {
+    contextField = null;
+    capturedTarget = null;
+    windowIdRequest += 1;
+    applyOverlayState();
+    return;
+  }
+
+  const field = toDipRect(rawField);
+  contextField = field;
+  capturedTarget = { app: rawField.app || '', windowId: null };
+  const request = ++windowIdRequest;
+  readActiveWindowId({
+    display: process.env.DISPLAY,
+    onResult: (id) => {
+      if (request !== windowIdRequest) return;
+      if (capturedTarget) capturedTarget.windowId = id;
+    },
+  });
+  applyOverlayState();
+}
+
+function handleContextUnsupported(reason) {
+  console.warn('[OpenWisper] text-field detection is not available:', reason);
+  contextSupported = false;
+  contextField = null;
+  capturedTarget = null;
+  broadcastSettings();
+  applyOverlayState();
+}
+
+function startContextWatcher() {
+  const scriptPath = contextHelperPath({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+  });
+  if (process.platform !== 'linux') {
+    contextSupported = false;
+    return;
+  }
+  contextSupported = true;
+  contextWatcher = createContextWatcher({
+    platform: process.platform,
+    scriptPath,
+    onField: handleContextField,
+    onUnsupported: handleContextUnsupported,
+  });
+  if (!contextWatcher.started) {
+    contextSupported = false;
+    contextWatcher = null;
+  }
+}
+
+/* ---------- Overlay window ---------- */
 
 function sendOverlayCommand(command) {
   if (overlayWindow && overlayReady && !overlayWindow.isDestroyed()) {
@@ -226,28 +458,27 @@ function sendOverlayCommand(command) {
 }
 
 function createOverlayWindow() {
-  const base = getBasePosition();
+  const start = bubbleBaseBounds();
   overlayReady = false;
-  overlayExpanded = false;
 
   overlayWindow = new BrowserWindow({
-    x: base.x,
-    y: base.y,
-    width: COLLAPSED.width,
-    height: COLLAPSED.height,
+    x: start.x,
+    y: start.y,
+    width: start.width,
+    height: start.height,
     title: 'OpenWisper',
     icon: getAppIconPath(),
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
     resizable: false,
-    movable: true,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    focusable: false,
+    focusable: true,
     hasShadow: false,
     show: false,
     acceptFirstMouse: true,
@@ -280,8 +511,6 @@ function createOverlayWindow() {
     if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.reload();
   });
 
-  overlayWindow.on('moved', handleOverlayMoved);
-  overlayWindow.on('move', handleOverlayMoved);
   overlayWindow.on('closed', () => {
     overlayWindow = null;
     overlayReady = false;
@@ -294,21 +523,63 @@ function createOverlayWindow() {
 
 function requestDictation() {
   if (!appBaseUrl || !overlayWindow || overlayWindow.isDestroyed()) return;
+  const { phase, view } = overlayState;
+  if (view === 'settings' || phase === 'settings') return;
 
-  if (
-    overlayPhase === 'idle' ||
-    overlayPhase === 'success' ||
-    overlayPhase === 'notice' ||
-    overlayPhase === 'error'
-  ) {
-    if (overlayReady) showOverlay();
-    sendOverlayCommand('start');
-  } else if (overlayPhase === 'recording') {
+  if (phase === 'listening') {
     sendOverlayCommand('stop');
-  } else if (overlayPhase === 'requesting') {
-    sendOverlayCommand('cancel');
+    return;
   }
-  // While processing, the shortcut intentionally does nothing.
+  if (phase === 'permission') {
+    sendOverlayCommand('cancel');
+    return;
+  }
+  if (phase !== 'idle') return;
+
+  if (!overlayReady) {
+    pendingCommand = 'start';
+    return;
+  }
+
+  if (contextField) {
+    lastBubbleBounds = bubbleBaseBounds();
+    sendOverlayCommand('start');
+    return;
+  }
+  if (contextSupported) return;
+
+  // Without text-field detection, the shortcut shows the bubble at the screen edge.
+  const area = cursorWorkArea();
+  const size = collapsedWindowSize();
+  const position = defaultOverlayPosition(area, size, 24);
+  const base = { x: position.x, y: position.y, width: size.width, height: size.height, area };
+  lastBubbleBounds = base;
+  cancelHide();
+  withFixedBounds({ x: base.x, y: base.y, width: base.width, height: base.height });
+  showOverlayInactive();
+  sendOverlayCommand('show');
+}
+
+/* ---------- Settings sheet ---------- */
+
+function openSettings(section = 'main') {
+  const command = section === 'history' ? 'history' : section === 'update' ? 'update' : 'settings';
+  if (!overlayWindow || overlayWindow.isDestroyed() || !overlayReady) {
+    pendingSettings = command;
+    return;
+  }
+  if (!lastBubbleBounds) {
+    try {
+      lastBubbleBounds = bubbleBaseBounds();
+    } catch {
+      lastBubbleBounds = null;
+    }
+  }
+  overlayState = { phase: 'settings', view: 'settings' };
+  applyOverlayState();
+  overlayWindow.show();
+  overlayWindow.focus();
+  sendOverlayCommand(command);
 }
 
 /* ---------- Tray and menus ---------- */
@@ -318,12 +589,23 @@ function updateTrayMenu() {
 
   let label = 'Dictate now';
   let enabled = true;
-  if (overlayPhase === 'recording') {
+  if (overlayState.phase === 'listening') {
     label = 'Stop dictation';
-  } else if (overlayPhase === 'requesting') {
+  } else if (overlayState.phase === 'permission') {
     label = 'Cancel dictation';
-  } else if (overlayPhase === 'processing') {
+  } else if (overlayState.phase === 'processing') {
     label = 'Transcribing…';
+    enabled = false;
+  } else if (overlayState.phase === 'requesting' || overlayState.phase === 'inserting') {
+    label = 'Working…';
+    enabled = false;
+  } else if (
+    overlayState.phase === 'review' ||
+    overlayState.phase === 'fallback' ||
+    overlayState.phase === 'error' ||
+    overlayState.phase === 'success' ||
+    overlayState.phase === 'settings'
+  ) {
     enabled = false;
   }
 
@@ -334,18 +616,9 @@ function updateTrayMenu() {
       click: () => requestDictation(),
     },
     { type: 'separator' },
-    {
-      label: 'Show floating square',
-      type: 'checkbox',
-      checked: settings.keepSquareVisible,
-      click: (item) => setSetting('keepSquareVisible', item.checked),
-    },
-    {
-      label: 'Insert text automatically',
-      type: 'checkbox',
-      checked: settings.autoInsert,
-      click: (item) => setSetting('autoInsert', item.checked),
-    },
+    { label: 'Settings…', click: () => openSettings('main') },
+    { label: 'Clipboard history…', click: () => openSettings('history') },
+    { label: 'Check for updates…', click: () => openSettings('update') },
     { label: 'Open OpenWisper Studio', click: () => openStudio() },
     { type: 'separator' },
     { label: 'Quit OpenWisper', click: () => app.quit() },
@@ -420,6 +693,7 @@ function buildApplicationMenu() {
     label: 'Help',
     submenu: [
       { label: 'Dictate now', click: () => requestDictation() },
+      { label: 'Settings…', click: () => openSettings('main') },
       { label: 'Open OpenWisper Studio', click: () => openStudio() },
     ],
   });
@@ -502,6 +776,9 @@ async function insertIntoActiveApp(rawText) {
     return { ok: false, inserted: false, copied: false, message: 'There is no text to insert.' };
   }
 
+  // The user confirmed this text, so keep it in the local history first.
+  addHistory(text);
+
   let previousText = '';
   try {
     previousText = clipboard.readText();
@@ -512,18 +789,32 @@ async function insertIntoActiveApp(rawText) {
       ok: false,
       inserted: false,
       copied: false,
-      message: 'The clipboard is not available. Open OpenWisper Studio from the tray menu to copy the text there.',
+      message: 'The clipboard is not available. The text is kept in the clipboard history.',
     };
   }
 
-  if (!settings.autoInsert) {
+  const target = capturedTarget;
+  if (!target || !target.windowId) {
     return {
-      ok: true,
+      ok: false,
       inserted: false,
       copied: true,
-      message: `Copied. Press ${getPasteLabel()} in your app to paste it.`,
+      message: `Auto-insert is not available here. The text is copied — press ${getPasteLabel()} to paste it.`,
     };
   }
+
+  const focus = await focusTarget(target, process.platform);
+  if (!focus.ok) {
+    return {
+      ok: false,
+      inserted: false,
+      copied: true,
+      message: `The original window is no longer available. The text is copied — press ${getPasteLabel()} to paste it.`,
+    };
+  }
+
+  // Give the window manager a moment to finish restoring the target window.
+  await new Promise((resolve) => setTimeout(resolve, 120));
 
   const pasteResult = await pasteIntoActiveApp(process.platform);
   if (!pasteResult.ok) {
@@ -534,12 +825,59 @@ async function insertIntoActiveApp(rawText) {
       copied: true,
       message:
         pasteResult.message ||
-        `Auto-paste did not work. Press ${getPasteLabel()} to paste the copied text.`,
+        `Auto-insert did not work. Press ${getPasteLabel()} to paste the copied text.`,
     };
   }
 
   restoreClipboard(text, previousText);
   return { ok: true, inserted: true, copied: true, message: 'Inserted.' };
+}
+
+/* ---------- Updates ---------- */
+
+function compareVersions(a, b) {
+  const left = String(a).replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
+  const right = String(b).replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
+  for (let index = 0; index < 3; index += 1) {
+    const diff = (left[index] || 0) - (right[index] || 0);
+    if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkForUpdate() {
+  const current = app.getVersion();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(RELEASES_API, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenWisper' },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    const data = await response.json();
+    const latest = String(data.tag_name || '').replace(/^v/i, '');
+    if (!latest) throw new Error('The release has no tag.');
+    const url =
+      typeof data.html_url === 'string' && data.html_url.startsWith('https://github.com/wayezmok-web/open-wisper/')
+        ? data.html_url
+        : RELEASES_URL;
+    return {
+      ok: true,
+      current,
+      latest,
+      updateAvailable: compareVersions(latest, current) > 0,
+      url,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      current,
+      error: 'Could not check for updates. Check your internet connection and try again.',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /* ---------- IPC ---------- */
@@ -591,13 +929,20 @@ function setupIpc() {
 
     const queued = pendingCommand;
     pendingCommand = null;
+    const settingsCommand = pendingSettings;
+    pendingSettings = null;
 
-    if (queued === 'start') showOverlay();
-    if (queued) overlayWindow.webContents.send('desktop:command', queued);
-    if (queued !== 'start') {
-      if (settings.keepSquareVisible) showOverlay();
-      else overlayWindow.hide();
+    if (settingsCommand) {
+      overlayState = { phase: 'settings', view: 'settings' };
+      applyOverlayState();
+      overlayWindow.show();
+      overlayWindow.focus();
+      overlayWindow.webContents.send('desktop:command', settingsCommand);
+      return;
     }
+
+    if (queued) overlayWindow.webContents.send('desktop:command', queued);
+    applyOverlayState();
   });
 
   ipcMain.on('overlay:phase', (event, payload) => {
@@ -606,28 +951,20 @@ function setupIpc() {
       payload && typeof payload.phase === 'string' && VALID_PHASES.has(payload.phase)
         ? payload.phase
         : 'idle';
-    overlayPhase = phase;
-    const expanded = Boolean(payload && payload.expanded) && phase !== 'idle';
-
-    if (expanded) {
-      applyOverlayBounds(true);
-      showOverlay();
-    } else if (phase === 'idle') {
-      applyOverlayBounds(false);
-      if (overlayReady) {
-        if (settings.keepSquareVisible) showOverlay();
-        else overlayWindow.hide();
-      }
-    } else {
-      applyOverlayBounds(false);
-    }
-
+    const view = payload && payload.view === 'settings' ? 'settings' : 'bubble';
+    overlayState = { phase, view };
+    applyOverlayState();
     updateTrayMenu();
   });
 
   ipcMain.handle('desktop:get-settings', (event) => {
     if (!isOverlaySender(event)) return null;
     return rendererSettings();
+  });
+
+  ipcMain.handle('desktop:set-settings', (event, patch) => {
+    if (!isOverlaySender(event)) return null;
+    return setSettingPatch(patch);
   });
 
   ipcMain.handle('overlay:insert', async (event, payload) => {
@@ -649,9 +986,69 @@ function setupIpc() {
     }
   });
 
+  ipcMain.handle('overlay:dismiss', async (event) => {
+    if (!isOverlaySender(event)) return { ok: false };
+    const target = capturedTarget;
+    if (target && target.windowId) {
+      try {
+        await focusTarget(target, process.platform);
+      } catch {
+        // The original window may be gone; the bubble then stays hidden.
+      }
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('history:list', (event) => {
+    if (!isOverlaySender(event)) return [];
+    return history.slice();
+  });
+
+  ipcMain.handle('history:clear', (event) => {
+    if (!isOverlaySender(event)) return false;
+    history = [];
+    persistHistory();
+    broadcastSettings();
+    return true;
+  });
+
+  ipcMain.handle('mic:request', async (event) => {
+    if (!isOverlaySender(event)) return { ok: false };
+    if (process.platform === 'darwin') {
+      try {
+        const granted = await systemPreferences.askForMediaAccess('microphone');
+        return { ok: Boolean(granted) };
+      } catch {
+        return { ok: false };
+      }
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('updates:check', async (event) => {
+    if (!isOverlaySender(event)) {
+      return { ok: false, current: app.getVersion(), error: 'Not allowed.' };
+    }
+    return checkForUpdate();
+  });
+
+  ipcMain.handle('updates:open', async (event, payload) => {
+    if (!isOverlaySender(event)) return false;
+    const requested = payload && typeof payload.url === 'string' ? payload.url : '';
+    const safe = requested.startsWith('https://github.com/wayezmok-web/open-wisper/')
+      ? requested
+      : RELEASES_URL;
+    try {
+      await shell.openExternal(safe);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
   ipcMain.on('overlay:hide', (event) => {
     if (!isOverlaySender(event) || !overlayWindow || overlayWindow.isDestroyed()) return;
-    if (overlayPhase === 'idle') overlayWindow.hide();
+    if (overlayState.phase === 'idle' && !contextField) overlayWindow.hide();
   });
 
   ipcMain.on('app:open-studio', (event) => {
@@ -674,6 +1071,7 @@ function registerShortcut() {
 
 async function startApp() {
   settings = loadSettings();
+  history = loadHistory();
 
   if (isDev) {
     appBaseUrl = DEV_URL;
@@ -690,6 +1088,8 @@ async function startApp() {
   createOverlayWindow();
   createTray();
   registerShortcut();
+  startContextWatcher();
+  broadcastSettings();
 }
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -697,8 +1097,8 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (app.isReady()) openStudio();
-    else app.whenReady().then(() => openStudio());
+    if (app.isReady()) openSettings('main');
+    else app.whenReady().then(() => openSettings('main'));
   });
 
   app.whenReady().then(startApp).catch((error) => {
@@ -707,7 +1107,7 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('activate', () => {
-    if (app.isReady()) openStudio();
+    if (app.isReady()) openSettings('main');
   });
 
   // The tray keeps the app alive even when the Studio window is closed.
@@ -715,8 +1115,12 @@ if (!hasSingleInstanceLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    cancelHide();
     if (clipboardRestoreTimer) clearTimeout(clipboardRestoreTimer);
-    if (moveSaveTimer) clearTimeout(moveSaveTimer);
+    if (contextWatcher) {
+      contextWatcher.stop();
+      contextWatcher = null;
+    }
     globalShortcut.unregisterAll();
     if (staticServer) {
       staticServer.close().catch(() => undefined);

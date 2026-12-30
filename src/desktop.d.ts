@@ -2,10 +2,12 @@ export {};
 
 declare global {
   interface DesktopSettings {
-    autoInsert: boolean;
-    keepSquareVisible: boolean;
+    bubbleSize: number;
+    bubbleOpacity: number;
+    historyCount: number;
     shortcutLabel: string;
     platform: string;
+    contextAware: boolean;
   }
 
   interface InsertTextResult {
@@ -15,19 +17,51 @@ declare global {
     message?: string;
   }
 
+  interface HistoryItem {
+    id: string;
+    text: string;
+    at: number;
+  }
+
+  interface UpdateInfo {
+    ok: boolean;
+    current: string;
+    latest?: string;
+    updateAvailable?: boolean;
+    url?: string;
+    error?: string;
+  }
+
+  type OverlayPhase =
+    | 'idle'
+    | 'permission'
+    | 'requesting'
+    | 'listening'
+    | 'processing'
+    | 'review'
+    | 'inserting'
+    | 'success'
+    | 'fallback'
+    | 'error'
+    | 'settings';
+
   interface OpenWisperDesktopApi {
     isDesktop: boolean;
     platform: string;
-    getSettings: () => Promise<DesktopSettings>;
-    onCommand: (callback: (command: 'start' | 'stop' | 'cancel') => void) => () => void;
+    getSettings: () => Promise<DesktopSettings | null>;
+    setSettings: (patch: { bubbleSize?: number; bubbleOpacity?: number }) => Promise<DesktopSettings | null>;
+    onCommand: (callback: (command: string) => void) => () => void;
     onSettings: (callback: (settings: DesktopSettings) => void) => () => void;
     ready: () => void;
-    phase: (payload: {
-      phase: 'idle' | 'requesting' | 'recording' | 'processing' | 'success' | 'notice' | 'error';
-      expanded: boolean;
-    }) => void;
+    phase: (payload: { phase: OverlayPhase; view: 'bubble' | 'bar' | 'review' | 'settings' }) => void;
     insertText: (text: string) => Promise<InsertTextResult>;
     copyText: (text: string) => Promise<boolean>;
+    dismiss: () => Promise<{ ok: boolean }>;
+    requestMicPermission: () => Promise<{ ok: boolean }>;
+    getHistory: () => Promise<HistoryItem[]>;
+    clearHistory: () => Promise<boolean>;
+    checkUpdate: () => Promise<UpdateInfo>;
+    openUpdate: (url: string) => Promise<boolean>;
     openStudio: () => void;
     hide: () => void;
   }

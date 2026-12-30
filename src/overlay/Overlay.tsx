@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Icon } from '../components/Icons';
 import { Waveform } from '../components/Waveform';
 import { blobToMono16k, describeAudioError } from '../lib/audio';
@@ -8,14 +9,8 @@ import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
 import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
 
-type UiPhase = 'idle' | 'requesting' | 'recording' | 'processing' | 'success' | 'notice' | 'error';
-
-interface Notice {
-  tone: 'success' | 'notice' | 'error';
-  title: string;
-  message: string;
-  preview?: string;
-}
+type UiPhase = Exclude<OverlayPhase, 'settings'>;
+type SettingsSection = 'main' | 'history';
 
 interface OverlayPrefs {
   modelId: ModelId;
@@ -23,6 +18,7 @@ interface OverlayPrefs {
 }
 
 const PREFS_KEY = 'localflow.prefs.v1';
+const MIC_KEY = 'openwisper.micAllowed.v1';
 const MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
   'audio/webm',
@@ -48,6 +44,23 @@ function readPrefs(): OverlayPrefs {
     // Local storage is optional; defaults still work.
   }
   return { modelId: DEFAULT_MODEL, style: 'clean' };
+}
+
+function micAllowed(): boolean {
+  try {
+    return window.localStorage.getItem(MIC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setMicAllowed(allowed: boolean): void {
+  try {
+    if (allowed) window.localStorage.setItem(MIC_KEY, '1');
+    else window.localStorage.removeItem(MIC_KEY);
+  } catch {
+    // Local storage is optional.
+  }
 }
 
 function pickMimeType(): string | undefined {
@@ -92,19 +105,10 @@ export function Overlay() {
 
 function OverlayFallback() {
   return (
-    <div className="overlay-root">
-      <div className="panel-card fallback-card">
-        <div className="panel-head">
-          <span className="panel-brand">
-            <span className="panel-dot" />
-            OpenWisper
-          </span>
-        </div>
-        <strong>This floating square runs in the desktop app.</strong>
-        <p>
-          Start it with <code>npm run desktop:dev</code>. The browser Studio is still available at
-          the main page.
-        </p>
+    <div className="overlay-root root-bubble">
+      <div className="fallback-card glass">
+        <strong>OpenWisper</strong>
+        <p>The floating bubble runs in the desktop app.</p>
       </div>
     </div>
   );
@@ -114,10 +118,17 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const [phase, setPhase] = useState<UiPhase>('idle');
   const phaseRef = useRef<UiPhase>('idle');
   const [settings, setSettings] = useState<DesktopSettings | null>(null);
-  const [busyText, setBusyText] = useState('Working on your words…');
-  const [notice, setNotice] = useState<Notice | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [copiedAgain, setCopiedAgain] = useState(false);
+  const [busyText, setBusyText] = useState('Transcribing…');
+  const [reviewText, setReviewText] = useState('');
+  const [errorState, setErrorState] = useState({ title: '', message: '' });
+  const [fallback, setFallback] = useState<{ text: string; message: string } | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedReview, setCopiedReview] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -126,11 +137,23 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const timerIdRef = useRef<number | null>(null);
   const successTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const recStartRef = useRef(0);
+  const runIdRef = useRef(0);
   const clientRef = useRef<WhisperClient | null>(null);
-  const commandHandlerRef = useRef<(command: 'start' | 'stop' | 'cancel') => void>(() => undefined);
+  const commandHandlerRef = useRef<(command: string) => void>(() => undefined);
 
   const time = formatTimer(elapsedMs);
+  const bubbleSize = settings?.bubbleSize ?? 52;
+  const bubbleOpacity = settings?.bubbleOpacity ?? 0.92;
+  const sentPhase: OverlayPhase = settingsSection ? 'settings' : phase;
+  const view: 'bubble' | 'bar' | 'review' | 'settings' = settingsSection
+    ? 'settings'
+    : phase === 'idle'
+      ? 'bubble'
+      : phase === 'review' || phase === 'fallback' || phase === 'error'
+        ? 'review'
+        : 'bar';
 
   function getPhase(): UiPhase {
     return phaseRef.current;
@@ -145,6 +168,13 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     if (successTimerRef.current !== null) {
       window.clearTimeout(successTimerRef.current);
       successTimerRef.current = null;
+    }
+  }
+
+  function clearCopyTimer(): void {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
     }
   }
 
@@ -202,33 +232,56 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     releaseStream();
   }
 
-  function goIdle(): void {
-    clearSuccessTimer();
-    stopTimer();
-    abortRecorder();
+  function clearReview(): void {
+    setReviewText('');
+    setFallback(null);
+    setErrorState({ title: '', message: '' });
+    setCopiedReview(false);
     setElapsedMs(0);
-    setCopiedAgain(false);
-    setNotice(null);
-    setUiPhase('idle');
   }
 
   function showError(title: string, message: string): void {
     clearSuccessTimer();
     stopTimer();
-    setNotice({ tone: 'error', title, message });
+    abortRecorder();
+    setErrorState({ title, message });
+    setFallback(null);
     setUiPhase('error');
+  }
+
+  async function refreshHistory(): Promise<void> {
+    try {
+      const list = await api.getHistory();
+      setHistoryItems(Array.isArray(list) ? list : []);
+    } catch {
+      setHistoryItems([]);
+    }
+  }
+
+  async function checkUpdates(): Promise<void> {
+    setUpdateBusy(true);
+    try {
+      const info = await api.checkUpdate();
+      setUpdateInfo(info);
+    } catch {
+      setUpdateInfo({ ok: false, current: '', error: 'Could not check for updates.' });
+    } finally {
+      setUpdateBusy(false);
+    }
   }
 
   // Subscribe to commands and settings from the Electron main process.
   useEffect(() => {
     let active = true;
     const offCommand = api.onCommand((command) => commandHandlerRef.current(command));
-    const offSettings = api.onSettings((next) => setSettings(next));
+    const offSettings = api.onSettings((next) => {
+      if (next) setSettings(next);
+    });
 
     api
       .getSettings()
       .then((next) => {
-        if (active) setSettings(next);
+        if (active && next) setSettings(next);
       })
       .catch(() => undefined);
     api.ready();
@@ -240,16 +293,18 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     };
   }, [api]);
 
-  // Tell the main process when to expand, collapse, or hide the floating window.
+  // Tell the main process which shape the overlay window needs.
   useEffect(() => {
-    api.phase({ phase, expanded: phase !== 'idle' });
-  }, [api, phase]);
+    api.phase({ phase: sentPhase, view });
+  }, [api, sentPhase, view]);
 
   // Release the microphone and worker when the overlay is torn down.
   useEffect(() => {
     return () => {
       clearSuccessTimer();
+      clearCopyTimer();
       stopTimer();
+      runIdRef.current += 1;
       abortRecorder();
       clientRef.current?.dispose();
       clientRef.current = null;
@@ -258,14 +313,15 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   }, []);
 
   async function startRecording(): Promise<void> {
-    if (getPhase() !== 'idle' && getPhase() !== 'success' && getPhase() !== 'notice' && getPhase() !== 'error') {
+    if (!['idle', 'permission', 'requesting', 'review', 'fallback', 'error'].includes(getPhase())) {
       return;
     }
 
     clearSuccessTimer();
-    setNotice(null);
-    setCopiedAgain(false);
-    setElapsedMs(0);
+    runIdRef.current += 1;
+    const runId = runIdRef.current;
+    clearReview();
+    setBusyText('Transcribing…');
     setUiPhase('requesting');
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -285,16 +341,21 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       });
     } catch (micError) {
       console.error('[OpenWisper overlay] microphone access failed:', micError);
-      if (getPhase() === 'requesting') showError('Microphone access failed', micErrorMessage(micError));
+      const name = micError instanceof DOMException ? micError.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') setMicAllowed(false);
+      if (runId === runIdRef.current && getPhase() === 'requesting') {
+        showError('Microphone access failed', micErrorMessage(micError));
+      }
       return;
     }
 
-    // The user may have cancelled while the permission prompt was open.
-    if (getPhase() !== 'requesting') {
+    // The user may have cancelled while the permission request was open.
+    if (runId !== runIdRef.current || getPhase() !== 'requesting') {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
     streamRef.current = stream;
+    setMicAllowed(true);
 
     try {
       const legacyWindow = window as unknown as { webkitAudioContext?: typeof AudioContext };
@@ -326,11 +387,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
         if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
       };
       recorder.onerror = () => {
-        abortRecorder();
+        if (runId !== runIdRef.current) return;
         showError('Recording failed', 'The microphone stopped unexpectedly. Please try again.');
       };
       recorder.onstop = () => {
-        void handleRecorderStop();
+        void handleRecorderStop(runId);
       };
 
       recorder.start(250);
@@ -340,7 +401,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       timerIdRef.current = window.setInterval(() => {
         setElapsedMs(performance.now() - recStartRef.current);
       }, 100);
-      setUiPhase('recording');
+      setUiPhase('listening');
     } catch (setupError) {
       console.error('[OpenWisper overlay] recorder setup failed:', setupError);
       abortRecorder();
@@ -348,11 +409,40 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
+  function beginFlow(): void {
+    if (settingsSection) return;
+    if (getPhase() !== 'idle') return;
+    if (!micAllowed()) {
+      setUiPhase('permission');
+      return;
+    }
+    void startRecording();
+  }
+
+  async function allowMicrophone(): Promise<void> {
+    if (getPhase() !== 'permission') return;
+    setUiPhase('requesting');
+    try {
+      const result = await api.requestMicPermission();
+      if (result && result.ok === false) {
+        showError(
+          'Microphone permission needed',
+          'Allow microphone access for OpenWisper in your system settings, then try again.',
+        );
+        return;
+      }
+    } catch {
+      // Non-macOS systems ask through the capture request itself.
+    }
+    setMicAllowed(true);
+    await startRecording();
+  }
+
   function stopRecording(): void {
-    if (getPhase() !== 'recording') return;
+    if (getPhase() !== 'listening') return;
     const recorder = mediaRecorderRef.current;
     stopTimer();
-    setBusyText('Reading the audio…');
+    setBusyText('Transcribing…');
     setUiPhase('processing');
 
     if (recorder && recorder.state !== 'inactive') {
@@ -369,19 +459,35 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
-  function cancelCurrent(): void {
-    if (getPhase() === 'recording') {
-      abortRecorder();
-      goIdle();
-    } else if (getPhase() === 'requesting') {
-      // The pending getUserMedia result is stopped by startRecording's phase check.
-      goIdle();
-    } else if (getPhase() !== 'processing') {
-      goIdle();
-    }
+  function decline(): void {
+    clearSuccessTimer();
+    runIdRef.current += 1;
+    abortRecorder();
+    releaseStream();
+    clearReview();
+    void api.dismiss();
+    setUiPhase('idle');
   }
 
-  async function handleRecorderStop(): Promise<void> {
+  function cancelFlow(): void {
+    const current = getPhase();
+    if (current === 'listening' || current === 'requesting' || current === 'permission' || current === 'processing') {
+      runIdRef.current += 1;
+      if (current === 'processing') {
+        clientRef.current?.dispose();
+        clientRef.current = null;
+      }
+      abortRecorder();
+      releaseStream();
+      clearReview();
+      void api.dismiss();
+      setUiPhase('idle');
+      return;
+    }
+    if (current === 'review' || current === 'fallback' || current === 'error') decline();
+  }
+
+  async function handleRecorderStop(runId: number): Promise<void> {
     const recorder = mediaRecorderRef.current;
     const chunks = chunksRef.current.slice();
     const mimeType = recorder?.mimeType || chunks[0]?.type || 'audio/webm';
@@ -390,31 +496,30 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     stopTimer();
     releaseStream();
 
-    if (getPhase() !== 'processing') return;
+    if (runId !== runIdRef.current || getPhase() !== 'processing') return;
 
     const blob = new Blob(chunks, { type: mimeType });
     if (!blob.size) {
-      showError('No audio captured', 'Press the square, speak, then press Stop.');
+      showError('No audio captured', 'Click the bubble, speak, then press Stop.');
       return;
     }
 
     try {
       const decoded = await blobToMono16k(blob);
+      if (runId !== runIdRef.current) return;
       if (decoded.durationSec < 0.35) {
-        showError('That was too short', 'Press the square, speak a sentence, then press Stop.');
+        showError('That was too short', 'Click the bubble, say a sentence, then press Stop.');
         return;
       }
-      await runTranscription(decoded.samples);
+      await runTranscription(decoded.samples, runId);
     } catch (decodeError) {
       console.error('[OpenWisper overlay] recording decode failed:', decodeError);
-      showError('Audio not readable', describeAudioError(decodeError));
+      if (runId === runIdRef.current) showError('Audio not readable', describeAudioError(decodeError));
     }
   }
 
-  async function runTranscription(samples: Float32Array): Promise<void> {
-    setUiPhase('processing');
-    setBusyText('Warming up the model…');
-
+  async function runTranscription(samples: Float32Array, runId: number): Promise<void> {
+    setBusyText('Transcribing…');
     const prefsAtStart = readPrefs();
     const model = MODELS[prefsAtStart.modelId];
     const client = getClient();
@@ -422,22 +527,24 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     try {
       const transcript = await client.transcribe(samples, model.repo, model.language, {
         onStage: (stage) => {
+          if (runId !== runIdRef.current) return;
           if (stage === 'download') {
             setBusyText((previous) =>
-              previous.startsWith('Downloading') ? previous : `Downloading the ${model.label} model…`,
+              previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
             );
           } else if (stage === 'load') {
-            setBusyText((previous) =>
-              previous.startsWith('Downloading') ? previous : 'Warming up the model…',
-            );
+            setBusyText('Loading the speech model…');
           } else {
-            setBusyText('Writing it down…');
+            setBusyText('Transcribing…');
           }
         },
         onProgress: (progress) => {
-          setBusyText(`Downloading the ${model.label} model… ${progress}%`);
+          if (runId !== runIdRef.current) return;
+          setBusyText(`Downloading the speech model… ${progress}%`);
         },
       });
+
+      if (runId !== runIdRef.current) return;
 
       const cleaned = sanitizeTranscript(transcript);
       if (!cleaned) {
@@ -448,43 +555,12 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       const style = readPrefs().style;
       const styled = applyStyle(cleaned, style) || cleaned;
 
-      let result: InsertTextResult;
-      try {
-        result = await api.insertText(styled);
-      } catch (insertError) {
-        console.error('[OpenWisper overlay] insert request failed:', insertError);
-        result = {
-          ok: false,
-          inserted: false,
-          copied: false,
-          message: 'The text could not be inserted. Copy it and paste it into your app.',
-        };
-      }
-
-      if (result.inserted) {
-        clearSuccessTimer();
-        setNotice({
-          tone: 'success',
-          title: 'Inserted into your app',
-          message: 'Your words are in the text field.',
-          preview: styled,
-        });
-        setUiPhase('success');
-        successTimerRef.current = window.setTimeout(() => {
-          successTimerRef.current = null;
-          if (getPhase() === 'success') goIdle();
-        }, 1500);
-      } else {
-        setNotice({
-          tone: 'notice',
-          title: result.ok ? 'Copied to your clipboard' : 'Text is ready to paste',
-          message: result.message || 'Press Ctrl+V in your app to paste it.',
-          preview: styled,
-        });
-        setUiPhase('notice');
-      }
+      setReviewText(styled);
+      setBusyText('Transcribing…');
+      setUiPhase('review');
     } catch (transcribeError) {
       console.error('[OpenWisper overlay] transcription failed:', transcribeError);
+      if (runId !== runIdRef.current) return;
       showError(
         'Transcription failed',
         transcribeError instanceof Error ? transcribeError.message : 'Please try again.',
@@ -492,197 +568,512 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
-  async function handleCopyAgain(): Promise<void> {
-    const preview = notice?.preview;
-    if (!preview) return;
+  async function confirmInsert(): Promise<void> {
+    if (getPhase() !== 'review') return;
+    const text = reviewText;
+    if (!text.trim()) return;
+
+    setUiPhase('inserting');
+    let result: InsertTextResult;
     try {
-      const copied = await api.copyText(preview);
-      if (copied) {
-        setCopiedAgain(true);
-        setNotice((previous) =>
-          previous
-            ? {
-                ...previous,
-                title: 'Copied to your clipboard',
-                message: `Press ${pasteHint} in your app to paste it.`,
-                tone: 'notice',
-              }
-            : previous,
-        );
-      }
-    } catch (copyError) {
-      console.error('[OpenWisper overlay] copy failed:', copyError);
-      setNotice((previous) =>
-        previous
-          ? {
-              ...previous,
-              tone: 'error',
-              title: 'Copy failed',
-              message: 'Open OpenWisper Studio from the tray menu to copy the text manually.',
-            }
-          : previous,
-      );
+      result = await api.insertText(text);
+    } catch (insertError) {
+      console.error('[OpenWisper overlay] insert request failed:', insertError);
+      result = {
+        ok: false,
+        inserted: false,
+        copied: true,
+        message: 'The text could not be inserted. It is kept here so you can copy it.',
+      };
+    }
+
+    if (getPhase() !== 'inserting') return;
+
+    if (result.inserted) {
+      setUiPhase('success');
+      successTimerRef.current = window.setTimeout(() => {
+        successTimerRef.current = null;
+        if (getPhase() === 'success') {
+          clearReview();
+          setUiPhase('idle');
+        }
+      }, 1000);
+    } else {
+      setFallback({
+        text,
+        message: result.message || 'The text is copied. Paste it with your paste shortcut.',
+      });
+      setUiPhase('fallback');
+    }
+  }
+
+  async function retryRecording(): Promise<void> {
+    const current = getPhase();
+    if (current !== 'review' && current !== 'fallback' && current !== 'error') return;
+    clearReview();
+    await startRecording();
+  }
+
+  async function copyCurrentText(text: string): Promise<void> {
+    if (!text) return;
+    try {
+      const copied = await api.copyText(text);
+      if (!copied) return;
+      setCopiedReview(true);
+      clearCopyTimer();
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedReview(false);
+      }, 1400);
+    } catch {
+      // The text stays on screen.
+    }
+  }
+
+  function finishFallback(): void {
+    clearReview();
+    void api.dismiss();
+    setUiPhase('idle');
+  }
+
+  function closeError(): void {
+    clearReview();
+    void api.dismiss();
+    setUiPhase('idle');
+  }
+
+  function openSettings(section: SettingsSection, runUpdate = false): void {
+    const current = getPhase();
+    if (current === 'requesting' || current === 'listening' || current === 'processing' || current === 'inserting') {
+      return;
+    }
+    if (current !== 'idle') {
+      clearSuccessTimer();
+      runIdRef.current += 1;
+      abortRecorder();
+      clientRef.current?.dispose();
+      clientRef.current = null;
+      clearReview();
+      setUiPhase('idle');
+    }
+    setSettingsSection(section);
+    setUpdateInfo(null);
+    void refreshHistory();
+    if (runUpdate) void checkUpdates();
+  }
+
+  function closeSettings(): void {
+    setSettingsSection(null);
+    setUpdateInfo(null);
+    setCopiedId(null);
+  }
+
+  function updateSetting(patch: { bubbleSize?: number; bubbleOpacity?: number }): void {
+    setSettings((previous) => (previous ? { ...previous, ...patch } : previous));
+    void api.setSettings(patch).then((next) => {
+      if (next) setSettings(next);
+    });
+  }
+
+  async function copyHistoryItem(item: HistoryItem): Promise<void> {
+    try {
+      const copied = await api.copyText(item.text);
+      if (!copied) return;
+      setCopiedId(item.id);
+      clearCopyTimer();
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedId(null);
+      }, 1400);
+    } catch {
+      // The item stays in the list.
+    }
+  }
+
+  async function clearHistory(): Promise<void> {
+    try {
+      const cleared = await api.clearHistory();
+      if (cleared) setHistoryItems([]);
+    } catch {
+      // Keep the visible list.
     }
   }
 
   commandHandlerRef.current = (command) => {
     if (command === 'start') {
-      void startRecording();
+      if (settingsSection) closeSettings();
+      beginFlow();
     } else if (command === 'stop') {
       stopRecording();
     } else if (command === 'cancel') {
-      cancelCurrent();
+      cancelFlow();
+    } else if (command === 'settings') {
+      openSettings('main');
+    } else if (command === 'history') {
+      openSettings('history');
+    } else if (command === 'update') {
+      openSettings('main', true);
     }
   };
 
-  const shortcutLabel = settings?.shortcutLabel || (api.platform === 'darwin' ? '⌘ + Shift + Space' : 'Ctrl + Shift + Space');
-  const compactShortcut = api.platform === 'darwin' ? '⌘ ⇧ Space' : 'Ctrl+Shift+Space';
-  const pasteHint = api.platform === 'darwin' ? '⌘V' : 'Ctrl+V';
+  const shortcutLabel =
+    settings?.shortcutLabel || (api.platform === 'darwin' ? '⌘ + Shift + Space' : 'Ctrl + Shift + Space');
 
-  if (phase === 'idle') {
+  if (view === 'bubble') {
+    const style = {
+      '--bubble-size': `${bubbleSize}px`,
+      '--bubble-opacity': bubbleOpacity,
+    } as CSSProperties;
     return (
-      <div className="overlay-root">
-        <div className="orb-card">
-          <div className="orb-grip" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-          <button
-            type="button"
-            className="orb-mic"
-            onClick={() => void startRecording()}
-            aria-label="Start dictating"
-            title={`Start dictating (${shortcutLabel})`}
-          >
-            <Icon name="mic" size={25} />
-          </button>
-          <span className="orb-shortcut">{compactShortcut}</span>
-        </div>
+      <div className="overlay-root root-bubble" style={style}>
+        <button
+          type="button"
+          className="bubble"
+          onClick={beginFlow}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            openSettings('main');
+          }}
+          aria-label="Start voice dictation"
+          title={`Dictate (${shortcutLabel})`}
+        >
+          <Icon name="mic" size={Math.round(bubbleSize * 0.42)} />
+        </button>
       </div>
     );
   }
 
-  const isRecording = phase === 'recording';
+  if (view === 'settings') {
+    return (
+      <div className="overlay-root root-sheet">
+        <section className="sheet glass" role="dialog" aria-label="OpenWisper settings">
+          {settingsSection === 'history' ? (
+            <>
+              <header className="sheet-head">
+                <button type="button" className="text-btn" onClick={() => setSettingsSection('main')}>
+                  Back
+                </button>
+                <span className="sheet-title">Clipboard</span>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => void clearHistory()}
+                  disabled={historyItems.length === 0}
+                >
+                  Clear
+                </button>
+              </header>
+              <div className="history-list">
+                {historyItems.length === 0 ? (
+                  <p className="empty">No texts yet.</p>
+                ) : (
+                  historyItems.map((item) => (
+                    <div className="history-item" key={item.id}>
+                      <p>{item.text}</p>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => void copyHistoryItem(item)}
+                        aria-label="Copy text"
+                        title="Copy"
+                      >
+                        <Icon name={copiedId === item.id ? 'check' : 'copy'} size={14} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <header className="sheet-head">
+                <span className="sheet-title">OpenWisper</span>
+                <button type="button" className="icon-btn" onClick={closeSettings} aria-label="Close settings">
+                  <Icon name="x" size={15} />
+                </button>
+              </header>
+
+              <label className="setting">
+                <span className="setting-row">
+                  <span>Size</span>
+                  <span className="setting-value">{bubbleSize} px</span>
+                </span>
+                <input
+                  type="range"
+                  min={44}
+                  max={72}
+                  step={2}
+                  value={bubbleSize}
+                  onChange={(event) => updateSetting({ bubbleSize: Number(event.target.value) })}
+                  aria-label="Bubble size"
+                />
+              </label>
+
+              <label className="setting">
+                <span className="setting-row">
+                  <span>Opacity</span>
+                  <span className="setting-value">{Math.round(bubbleOpacity * 100)}%</span>
+                </span>
+                <input
+                  type="range"
+                  min={40}
+                  max={100}
+                  step={5}
+                  value={Math.round(bubbleOpacity * 100)}
+                  onChange={(event) => updateSetting({ bubbleOpacity: Number(event.target.value) / 100 })}
+                  aria-label="Bubble opacity"
+                />
+              </label>
+
+              <div className="sheet-actions">
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => {
+                    setSettingsSection('history');
+                    void refreshHistory();
+                  }}
+                >
+                  <Icon name="copy" size={14} />
+                  Clipboard{historyItems.length ? ` (${historyItems.length})` : ''}
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => void checkUpdates()}
+                  disabled={updateBusy}
+                >
+                  <Icon name="download" size={14} />
+                  {updateBusy ? 'Checking…' : 'Update'}
+                </button>
+              </div>
+
+              {updateInfo && (
+                <p className={`sheet-note${updateInfo.ok ? '' : ' is-error'}`}>
+                  {updateInfo.ok
+                    ? updateInfo.updateAvailable
+                      ? `Version ${updateInfo.latest} is available. `
+                      : `Up to date (v${updateInfo.current}).`
+                    : updateInfo.error}
+                  {updateInfo.ok && updateInfo.updateAvailable && (
+                    <button
+                      type="button"
+                      className="text-btn inline"
+                      onClick={() => void api.openUpdate(updateInfo.url || '')}
+                    >
+                      Download
+                    </button>
+                  )}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  if (view === 'review') {
+    return (
+      <div className="overlay-root root-review">
+        <section className={`review glass phase-${phase}`} role="dialog" aria-label="Transcription review">
+          {phase === 'review' && (
+            <>
+              <textarea
+                className="review-text"
+                value={reviewText}
+                onChange={(event) => setReviewText(event.target.value)}
+                rows={3}
+                autoFocus
+                spellCheck
+                aria-label="Transcription"
+              />
+              <div className="review-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => void copyCurrentText(reviewText)}
+                  aria-label="Copy transcription"
+                  title="Copy"
+                >
+                  <Icon name={copiedReview ? 'check' : 'copy'} size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => void retryRecording()}
+                  aria-label="Record again"
+                  title="Record again"
+                >
+                  <Icon name="mic" size={15} />
+                </button>
+                <span className="spacer" />
+                <button type="button" className="btn ghost" onClick={decline}>
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => void confirmInsert()}
+                  disabled={!reviewText.trim()}
+                >
+                  Confirm
+                </button>
+              </div>
+            </>
+          )}
+
+          {phase === 'fallback' && fallback && (
+            <>
+              <p className="review-note">{fallback.message}</p>
+              <div className="fallback-text">{fallback.text}</div>
+              <div className="review-actions">
+                <span className="spacer" />
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => void copyCurrentText(fallback.text)}
+                >
+                  <Icon name={copiedReview ? 'check' : 'copy'} size={14} />
+                  Copy
+                </button>
+                <button type="button" className="btn primary" onClick={finishFallback}>
+                  Done
+                </button>
+              </div>
+            </>
+          )}
+
+          {phase === 'error' && (
+            <>
+              <div className="review-error" role="alert">
+                <Icon name="alert" size={16} />
+                <div>
+                  <strong>{errorState.title}</strong>
+                  <p>{errorState.message}</p>
+                </div>
+              </div>
+              <div className="review-actions">
+                <span className="spacer" />
+                <button type="button" className="btn ghost" onClick={closeError}>
+                  Close
+                </button>
+                <button type="button" className="btn primary" onClick={() => void retryRecording()}>
+                  Try again
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  const isListening = phase === 'listening';
   const isRequesting = phase === 'requesting';
   const isProcessing = phase === 'processing';
+  const isInserting = phase === 'inserting';
   const isSuccess = phase === 'success';
-  const wavePhase = isRecording ? 'recording' : isRequesting ? 'requesting' : isProcessing ? 'processing' : 'idle';
-  const phaseLabel = isRecording
-    ? 'Listening'
-    : isRequesting
-      ? 'Microphone'
-      : isProcessing
-        ? 'Thinking'
-        : isSuccess
-          ? 'Inserted'
-          : phase === 'error'
-            ? 'Notice'
-            : 'Ready';
 
   return (
-    <div className="overlay-root">
-      <div className={`panel-card phase-${phase}`}>
-        <div className="panel-head">
-          <span className="panel-brand">
-            <span className="panel-dot" />
-            OpenWisper
-          </span>
-          <span className={`panel-phase${isRecording ? ' is-live' : ''}`}>
-            <span className="panel-phase-dot" aria-hidden="true" />
-            {phaseLabel}
-          </span>
-        </div>
-
-        {(isRecording || isRequesting) && (
+    <div className="overlay-root root-bar">
+      <section className={`bar glass phase-${phase}`} role="group" aria-label="Voice dictation">
+        {phase === 'permission' && (
           <>
-            <div className="panel-timer-row">
-              <div className="panel-timer" aria-label={`Recording time ${time.main} ${time.tenths.slice(1)} seconds`}>
-                {time.main}
-                <span>{time.tenths}</span>
-              </div>
-              <p className="panel-tip">
-                {isRecording ? 'Speak now. Press the shortcut again to stop.' : 'Allow the microphone to start.'}
-              </p>
+            <span className="bar-mic" aria-hidden="true">
+              <Icon name="mic" size={17} />
+            </span>
+            <p className="bar-label">Use the microphone?</p>
+            <button type="button" className="btn ghost" onClick={cancelFlow}>
+              Cancel
+            </button>
+            <button type="button" className="btn primary" onClick={() => void allowMicrophone()}>
+              Allow
+            </button>
+          </>
+        )}
+
+        {isRequesting && (
+          <>
+            <span className="bar-mic" aria-hidden="true">
+              <Icon name="mic" size={17} />
+            </span>
+            <p className="bar-label">Starting microphone…</p>
+            <button type="button" className="round-btn" onClick={cancelFlow} aria-label="Cancel">
+              <Icon name="x" size={15} />
+            </button>
+          </>
+        )}
+
+        {isListening && (
+          <>
+            <span className="rec-dot" aria-hidden="true" />
+            <div className="bar-wave">
+              <Waveform phase="recording" analyserRef={analyserRef} />
             </div>
-            <div className="panel-wave">
-              <Waveform phase={wavePhase} analyserRef={analyserRef} />
-            </div>
-            <div className="panel-actions">
-              {isRecording ? (
-                <button type="button" className="ov-btn ov-primary" onClick={stopRecording}>
-                  <Icon name="stop" size={15} />
-                  Stop &amp; insert
-                </button>
-              ) : (
-                <span className="panel-hint">Waiting for permission…</span>
-              )}
-              <button type="button" className="ov-btn ov-ghost" onClick={cancelCurrent}>
-                <Icon name="x" size={15} />
-                Cancel
-              </button>
-            </div>
+            <span
+              className="bar-timer"
+              aria-label={`Recording time ${time.main} ${time.tenths.slice(1)} seconds`}
+            >
+              {time.main}
+              <small>{time.tenths}</small>
+            </span>
+            <button
+              type="button"
+              className="round-btn"
+              onClick={cancelFlow}
+              aria-label="Cancel recording"
+              title="Cancel"
+            >
+              <Icon name="x" size={15} />
+            </button>
+            <button
+              type="button"
+              className="round-btn is-stop"
+              onClick={stopRecording}
+              aria-label="Stop recording"
+              title="Stop"
+            >
+              <Icon name="stop" size={13} />
+            </button>
           </>
         )}
 
         {isProcessing && (
           <>
-            <div className="panel-busy" role="status" aria-live="polite">
-              <span className="ov-spinner" aria-hidden="true" />
-              <div>
-                <strong>{busyText}</strong>
-                <p>First use downloads the model once. Nothing is uploaded.</p>
-              </div>
+            <span className="ov-spinner" aria-hidden="true" />
+            <div className="bar-text">
+              <strong>{busyText}</strong>
+              <span>On device</span>
             </div>
-            <div className="panel-progress" aria-hidden="true">
-              <span />
-            </div>
-            <div className="panel-actions">
-              <span className="panel-hint">Keep the text field open. Your words will be inserted when ready.</span>
-            </div>
+            <button
+              type="button"
+              className="round-btn"
+              onClick={cancelFlow}
+              aria-label="Cancel transcription"
+              title="Cancel"
+            >
+              <Icon name="x" size={15} />
+            </button>
           </>
         )}
 
-        {!isRecording && !isRequesting && !isProcessing && notice && (
+        {isInserting && (
           <>
-            <div className={`notice-head is-${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>
-              <span className="notice-icon" aria-hidden="true">
-                <Icon name={notice.tone === 'success' ? 'check' : notice.tone === 'error' ? 'alert' : 'copy'} size={16} />
-              </span>
-              <div>
-                <strong>{notice.title}</strong>
-                <p>{notice.message}</p>
-              </div>
-            </div>
-
-            {notice.preview && <div className="notice-preview">{notice.preview}</div>}
-
-            <div className="panel-actions">
-              {isSuccess ? (
-                <span className="panel-hint">Done. The square will collapse in a moment.</span>
-              ) : (
-                <>
-                  {notice.tone !== 'success' && notice.preview && (
-                    <button type="button" className="ov-btn ov-primary" onClick={() => void handleCopyAgain()}>
-                      <Icon name={copiedAgain ? 'check' : 'copy'} size={15} />
-                      {copiedAgain ? 'Copied' : 'Copy text'}
-                    </button>
-                  )}
-                  {notice.tone === 'error' ? (
-                    <button type="button" className="ov-btn ov-ghost" onClick={() => void startRecording()}>
-                      Try again
-                    </button>
-                  ) : null}
-                  <button type="button" className="ov-btn ov-ghost" onClick={goIdle}>
-                    <Icon name="x" size={15} />
-                    Done
-                  </button>
-                </>
-              )}
-            </div>
+            <span className="ov-spinner" aria-hidden="true" />
+            <p className="bar-label">Inserting…</p>
           </>
         )}
-      </div>
+
+        {isSuccess && (
+          <>
+            <span className="success-mark" aria-hidden="true">
+              <Icon name="check" size={18} />
+            </span>
+            <p className="bar-label">Inserted</p>
+          </>
+        )}
+      </section>
     </div>
   );
 }
