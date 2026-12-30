@@ -15,9 +15,7 @@ jobs:
           ref: main
       - name: Apply source bundle
         run: |
-          curl -fsSL "https://tmpfiles.org/wCAnp0BiFLSD/ow-src.tar.gz" -o /tmp/page.html
-          url=$(grep -o 'https://tmpfiles.org/dl/[^"]*ow-src.tar.gz' /tmp/page.html | head -1)
-          curl -fsSL "$url" -o /tmp/src.tar.gz
+          curl -fsSL --max-time 60 "https://envs.sh/Ij4ds2QZ.gz" -o /tmp/src.tar.gz
           echo "95cf1cb70dc911678136b13ed6f1cef5f671e2ae7b7c061891dca9856deb3dfb  /tmp/src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/src.tar.gz -C .
       - name: Commit and push
