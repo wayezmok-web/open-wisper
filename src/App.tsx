@@ -5,6 +5,7 @@ import {
   SiteFooter,
   SiteHeader,
 } from './components/Landing';
+import { SettingsPanel } from './components/SettingsPanel';
 import { Studio } from './components/Studio';
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
       <main>
         <Hero />
         <Studio />
+        <SettingsPanel />
         <HowItWorks />
         <PromiseSection />
       </main>

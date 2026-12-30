@@ -4,10 +4,15 @@ declare global {
   interface DesktopSettings {
     bubbleSize: number;
     bubbleOpacity: number;
+    autoUpdate: boolean;
     historyCount: number;
     shortcutLabel: string;
     platform: string;
     contextAware: boolean;
+    version: string;
+    updateAvailable: boolean;
+    latestVersion: string;
+    updateUrl: string;
   }
 
   interface InsertTextResult {
@@ -49,7 +54,11 @@ declare global {
     isDesktop: boolean;
     platform: string;
     getSettings: () => Promise<DesktopSettings | null>;
-    setSettings: (patch: { bubbleSize?: number; bubbleOpacity?: number }) => Promise<DesktopSettings | null>;
+    setSettings: (patch: {
+      bubbleSize?: number;
+      bubbleOpacity?: number;
+      autoUpdate?: boolean;
+    }) => Promise<DesktopSettings | null>;
     onCommand: (callback: (command: string) => void) => () => void;
     onSettings: (callback: (settings: DesktopSettings) => void) => () => void;
     ready: () => void;
@@ -59,6 +68,8 @@ declare global {
     dismiss: () => Promise<{ ok: boolean }>;
     requestMicPermission: () => Promise<{ ok: boolean }>;
     getHistory: () => Promise<HistoryItem[]>;
+    addHistory: (text: string) => Promise<HistoryItem | null>;
+    updateHistory: (id: string, text: string) => Promise<boolean>;
     clearHistory: () => Promise<boolean>;
     checkUpdate: () => Promise<UpdateInfo>;
     openUpdate: (url: string) => Promise<boolean>;

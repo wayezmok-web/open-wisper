@@ -557,6 +557,21 @@ input[type='range'] {
   cursor: pointer;
 }
 
+.setting.toggle-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.toggle-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #bfe9fb;
+  cursor: pointer;
+}
+
 .sheet-actions {
   display: flex;
   flex: none;

@@ -43,5 +43,14 @@ Date: 30 December 2026
 
 - Linux field detection depends on AT-SPI and on the app exposing editable fields.
 - On Wayland, focus restore and auto-paste are not supported; the app falls back to the clipboard.
-- Only confirmed texts are saved to the local clipboard history (up to 500).
-- The update button checks GitHub Releases and opens the release page. It does not install updates.
+- Every transcription is saved to the local clipboard history (up to 500), including declined ones. Editing before Confirm replaces that saved take.
+- The update button and auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
+
+## Follow-up checks (settings panel, history, auto-update)
+
+- `npm run build` (`tsc --noEmit && vite build`): exit 0.
+- Node syntax check for `electron/main.cjs`, `preload.cjs`, `context.cjs`, `inserter.cjs`, `layout.cjs`: exit 0.
+- Studio (browser, preview): Settings panel shows Update, Auto-update and Clipboard; auto-check reports Up to date with the current GitHub release; the Update call returned a result; toggling Auto-update writes the browser preference; Studio demo transcription added its text to the Clipboard list and local storage.
+- Overlay harness (mocked desktop bridge, built `overlay.html`): microphone ask appears on first use; Allow records with a live waveform and timer; Stop shows the transcript; editing and Confirm inserts the exact edited text and updates the saved history item; Decline inserts nothing and keeps the transcript in history; failed insertion shows the fallback panel with Copy and Done; right-click settings shows Auto-update and saves it; Update shows Version 1.2.0 is available and Download opens the release URL; Clipboard lists all transcriptions; microphone permission request was logged once.
+- Android APK rebuilt with the new Studio page (`release/OpenWisper.apk`, 14,914,473 bytes, SHA-256 `33eef9f00254a7115b59f7050c350b3839dea54e7c675405c1d6a6c2b659f1b6`); the APK contains the new `studio-C_SgIu0s.js` bundle. The APK was not installed or run on a device or emulator, so the Android runtime permission dialog and the Clipboard panel on Android are not verified.
+- Not tested here: the Electron Studio window with the real preload (desktop sliders and microphone ask), start-up auto-check in Electron, and real installer distribution for auto-update.

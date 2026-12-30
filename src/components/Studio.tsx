@@ -13,6 +13,7 @@ import {
 } from '../lib/cleanup';
 import type { CleanupMode } from '../lib/cleanup';
 import { blobToMono16k, describeAudioError } from '../lib/audio';
+import { addHistory } from '../lib/history';
 import { WhisperClient } from '../lib/transcribeClient';
 
 type Phase = 'idle' | 'requesting' | 'recording' | 'processing';
@@ -43,6 +44,7 @@ interface Prefs {
 
 const DRAFT_KEY = 'localflow.draft.v1';
 const PREFS_KEY = 'localflow.prefs.v1';
+const MIC_KEY = 'openwisper.micAllowed.v1';
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 const MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
@@ -79,6 +81,23 @@ function loadPrefs(): Prefs | null {
     return { modelId: parsed.modelId, style: parsed.style };
   } catch {
     return null;
+  }
+}
+
+function micAllowed(): boolean {
+  try {
+    return window.localStorage.getItem(MIC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setMicAllowedLocal(allowed: boolean): void {
+  try {
+    if (allowed) window.localStorage.setItem(MIC_KEY, '1');
+    else window.localStorage.removeItem(MIC_KEY);
+  } catch {
+    // Local storage is optional.
   }
 }
 
@@ -171,6 +190,7 @@ function fallbackCopy(value: string): void {
 }
 
 export function Studio() {
+  const desktop = typeof window !== 'undefined' ? window.localflowDesktop : undefined;
   const [boot] = useState(() => ({ draft: loadDraft(), prefs: loadPrefs() }));
 
   const [phase, setPhase] = useState<Phase>('idle');
@@ -190,6 +210,8 @@ export function Studio() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [micPrompt, setMicPrompt] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -309,8 +331,14 @@ export function Studio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function startRecording(): Promise<void> {
+  async function startRecording(skipPrompt = false): Promise<void> {
     if (getPhase() !== 'idle') return;
+
+    // In the desktop app, ask for the microphone the first time before capture starts.
+    if (!skipPrompt && desktop?.isDesktop && !micAllowed()) {
+      setMicPrompt(true);
+      return;
+    }
 
     setError(null);
     setCopied(false);
@@ -339,6 +367,9 @@ export function Studio() {
       });
     } catch (micError) {
       console.error('[OpenWisper] microphone access failed:', micError);
+      const name = micError instanceof DOMException ? micError.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') setMicAllowedLocal(false);
+      setMicPrompt(false);
       setBusy(null);
       setPhaseBoth('idle');
       setError(micErrorMessage(micError));
@@ -350,6 +381,8 @@ export function Studio() {
       return;
     }
     streamRef.current = stream;
+    setMicPrompt(false);
+    setMicAllowedLocal(true);
 
     try {
       const legacyWindow = window as unknown as { webkitAudioContext?: typeof AudioContext };
@@ -400,6 +433,31 @@ export function Studio() {
     } catch (setupError) {
       console.error('[OpenWisper] recorder setup failed:', setupError);
       resetRecorder('The microphone could not start recording. Please try again, or upload an audio file.');
+    }
+  }
+
+  function cancelMicPrompt(): void {
+    setMicPrompt(false);
+  }
+
+  async function allowStudioMic(): Promise<void> {
+    if (micBusy) return;
+    setMicBusy(true);
+    try {
+      const result = desktop?.requestMicPermission ? await desktop.requestMicPermission() : { ok: true };
+      if (result && result.ok === false) {
+        setMicPrompt(false);
+        setError('Allow microphone access for OpenWisper in your system settings, then try again.');
+        return;
+      }
+      setMicAllowedLocal(true);
+      setMicPrompt(false);
+      await startRecording(true);
+    } catch {
+      setMicPrompt(false);
+      setError('The microphone permission could not be requested. Please try again.');
+    } finally {
+      setMicBusy(false);
     }
   }
 
@@ -539,15 +597,16 @@ export function Studio() {
       setRawText(nextRaw);
       setCopied(false);
 
+      const takeText = applyStyle(cleanedTranscript, styleRef.current) || cleanedTranscript;
       if (hasManualEdits) {
         // Keep edits the user made in the text box and add the new take below them.
-        const addition = applyStyle(cleanedTranscript, styleRef.current) || cleanedTranscript;
         const separator = styleRef.current === 'bullets' ? '\n' : '\n\n';
-        updateText(`${currentText.trimEnd()}${separator}${addition}`);
+        updateText(`${currentText.trimEnd()}${separator}${takeText}`);
       } else {
         const styled = applyStyle(nextRaw, styleRef.current);
         updateText(styled || cleanedTranscript);
       }
+      void addHistory(desktop, takeText);
     } catch (transcribeError) {
       console.error('[OpenWisper] transcription failed:', transcribeError);
       setError(
@@ -803,6 +862,26 @@ export function Studio() {
             <span className="mini-pill">No word limit</span>
           </div>
         </div>
+
+        {micPrompt && (
+          <div className="mic-prompt" role="dialog" aria-label="Microphone permission">
+            <span className="mic-prompt-icon" aria-hidden="true">
+              <Icon name="mic" size={17} />
+            </span>
+            <span className="mic-prompt-text">Use the microphone?</span>
+            <button type="button" className="btn" onClick={cancelMicPrompt} disabled={micBusy}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void allowStudioMic()}
+              disabled={micBusy}
+            >
+              Allow
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="error-banner" role="alert">

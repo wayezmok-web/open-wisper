@@ -15,14 +15,14 @@ The bubble is placed just below the focused field, aligned to its right edge. If
 
 ### Settings, clipboard and updates
 
-Open the settings sheet from the tray menu (**Settings…**, **Clipboard history…**, **Check for updates…**) or right-click the bubble. It contains only:
+Open the settings sheet from the tray menu (**Settings…**, **Clipboard history…**, **Check for updates…**), right-click the bubble, or use the Settings panel in Studio. It contains only:
 
 - **Size**: bubble size from 44 to 72 px.
 - **Opacity**: from 40% to 100%.
-- **Clipboard**: every confirmed dictation text, saved locally, newest first, with copy and clear.
-- **Update**: checks the latest GitHub release and opens its page when a newer version is available.
+- **Clipboard**: every transcription the app has produced, including declined ones, saved locally, newest first, with copy and clear. Later edits replace the saved take.
+- **Update**: the Update button checks the latest GitHub release and opens its page when a newer version is available. **Auto-update** checks once at start-up and shows the Download link when a newer version exists.
 
-Settings and clipboard history are saved in the Electron user-data folder.
+Settings and clipboard history are saved in the Electron user-data folder. In the browser Studio, the clipboard list and the auto-update preference use this browser's local storage.
 
 ### Screenshots
 
@@ -62,7 +62,7 @@ The tray menu opens OpenWisper Studio: record or upload audio, choose a model an
 - Models: **Quick** is the default, a small English model (about 27 MB) that runs on phones. **Global** is a multilingual model for other languages (about 39 MB).
 - Styles: **Raw**, **Clean**, **Email**, and **Bullets**.
 
-The first transcription downloads the chosen model once and caches it. The floating bubble uses the model and style saved in Studio with defaults Quick and Clean.
+The first transcription downloads the chosen model once and caches it. The floating bubble uses the model and style saved in Studio with defaults Quick and Clean. The first time you press record in the desktop app, a small **Use the microphone?** prompt asks for microphone permission. On macOS the system prompt appears; on Android, Android asks for microphone permission.
 
 ## Setup
 
@@ -127,8 +127,8 @@ The APK is written to `release/OpenWisper.apk`. The Android app contains the Stu
 ## Known limits
 
 - Text insertion needs the original X11 window. On Wayland or when the window is closed, approved text goes to the clipboard with a notice.
-- The update button only checks GitHub Releases and opens the release page. It does not install updates.
-- Only confirmed texts are stored in the clipboard history (up to 500 entries).
+- The update button and the auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
+- Clipboard history keeps up to 500 transcriptions, including declined ones.
 - The Android app and a browser extension do not include the floating bubble workflow yet.
 
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for what was tested and what was not.

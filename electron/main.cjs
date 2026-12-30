@@ -49,7 +49,7 @@ const WINDOW_SIZES = Object.freeze({
   review: { width: 392, height: 216 },
   settings: { width: 372, height: 360 },
 });
-const DEFAULT_SETTINGS = Object.freeze({ bubbleSize: 52, bubbleOpacity: 0.92 });
+const DEFAULT_SETTINGS = Object.freeze({ bubbleSize: 52, bubbleOpacity: 0.92, autoUpdate: true });
 const MIN_BUBBLE_SIZE = 44;
 const MAX_BUBBLE_SIZE = 72;
 const MIN_OPACITY = 0.4;
@@ -78,6 +78,8 @@ let studioWindow = null;
 let tray = null;
 let settings = { ...DEFAULT_SETTINGS };
 let history = [];
+let updateInfo = null;
+let autoUpdateTimer = null;
 let overlayReady = false;
 let pendingCommand = null;
 let pendingSettings = null;
@@ -134,6 +136,8 @@ function loadSettings() {
     return {
       bubbleSize: normalizeBubbleSize(parsed.bubbleSize),
       bubbleOpacity: normalizeOpacity(parsed.bubbleOpacity),
+      autoUpdate:
+        typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -179,37 +183,70 @@ function persistHistory() {
 
 function addHistory(text) {
   const value = typeof text === 'string' ? text : '';
-  if (!value.trim()) return;
-  history.unshift({
+  if (!value.trim()) return null;
+  const item = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     text: value,
     at: Date.now(),
-  });
+  };
+  history.unshift(item);
   if (history.length > HISTORY_LIMIT) history.length = HISTORY_LIMIT;
   persistHistory();
   broadcastSettings();
+  return item;
+}
+
+function updateHistory(id, text) {
+  const value = typeof text === 'string' ? text : '';
+  if (typeof id !== 'string' || !id || !value.trim()) return false;
+  const item = history.find((entry) => entry.id === id);
+  if (!item) return false;
+  if (item.text === value) return true;
+  item.text = value;
+  item.at = Date.now();
+  persistHistory();
+  return true;
+}
+
+function appVersion() {
+  try {
+    return app.getVersion();
+  } catch {
+    return '0.0.0';
+  }
 }
 
 function rendererSettings() {
+  const available = Boolean(updateInfo && updateInfo.ok && updateInfo.updateAvailable);
   return {
     bubbleSize: settings.bubbleSize,
     bubbleOpacity: settings.bubbleOpacity,
+    autoUpdate: settings.autoUpdate,
     historyCount: history.length,
     shortcutLabel: getShortcutLabel(),
     platform: process.platform,
     contextAware: contextSupported,
+    version: appVersion(),
+    updateAvailable: available,
+    latestVersion: available && updateInfo.latest ? updateInfo.latest : '',
+    updateUrl: available && updateInfo.url ? updateInfo.url : RELEASES_URL,
   };
 }
 
 function broadcastSettings() {
+  const payload = rendererSettings();
   if (overlayWindow && overlayReady && !overlayWindow.isDestroyed()) {
-    overlayWindow.webContents.send('desktop:settings', rendererSettings());
+    overlayWindow.webContents.send('desktop:settings', payload);
+  }
+  if (studioWindow && !studioWindow.isDestroyed()) {
+    studioWindow.webContents.send('desktop:settings', payload);
   }
 }
 
 function setSettingPatch(patch) {
   if (!patch || typeof patch !== 'object') return rendererSettings();
   let changed = false;
+  let autoUpdateEnabled = false;
   if (patch.bubbleSize !== undefined) {
     const next = normalizeBubbleSize(patch.bubbleSize);
     if (next !== settings.bubbleSize) {
@@ -224,11 +261,20 @@ function setSettingPatch(patch) {
       changed = true;
     }
   }
+  if (patch.autoUpdate !== undefined) {
+    const next = Boolean(patch.autoUpdate);
+    if (next !== settings.autoUpdate) {
+      settings.autoUpdate = next;
+      changed = true;
+      autoUpdateEnabled = next;
+    }
+  }
   if (changed) {
     persistSettings();
     broadcastSettings();
     applyOverlayState();
   }
+  if (autoUpdateEnabled) void runAutoUpdateCheck();
   return rendererSettings();
 }
 
@@ -723,10 +769,12 @@ function openStudio() {
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
       backgroundThrottling: false,
+      spellcheck: false,
     },
   });
 
@@ -775,9 +823,6 @@ async function insertIntoActiveApp(rawText) {
   if (!text.trim()) {
     return { ok: false, inserted: false, copied: false, message: 'There is no text to insert.' };
   }
-
-  // The user confirmed this text, so keep it in the local history first.
-  addHistory(text);
 
   let previousText = '';
   try {
@@ -845,8 +890,17 @@ function compareVersions(a, b) {
   return 0;
 }
 
+async function runAutoUpdateCheck() {
+  if (!settings.autoUpdate) return;
+  const info = await checkForUpdate();
+  if (info.ok) {
+    updateInfo = info;
+    broadcastSettings();
+  }
+}
+
 async function checkForUpdate() {
-  const current = app.getVersion();
+  const current = appVersion();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
@@ -889,6 +943,19 @@ function isOverlaySender(event) {
       event &&
       event.sender === overlayWindow.webContents,
   );
+}
+
+function isStudioSender(event) {
+  return Boolean(
+    studioWindow &&
+      !studioWindow.isDestroyed() &&
+      event &&
+      event.sender === studioWindow.webContents,
+  );
+}
+
+function isAppSender(event) {
+  return isOverlaySender(event) || isStudioSender(event);
 }
 
 function isTrustedUrl(url) {
@@ -958,12 +1025,12 @@ function setupIpc() {
   });
 
   ipcMain.handle('desktop:get-settings', (event) => {
-    if (!isOverlaySender(event)) return null;
+    if (!isAppSender(event)) return null;
     return rendererSettings();
   });
 
   ipcMain.handle('desktop:set-settings', (event, patch) => {
-    if (!isOverlaySender(event)) return null;
+    if (!isAppSender(event)) return null;
     return setSettingPatch(patch);
   });
 
@@ -975,7 +1042,7 @@ function setupIpc() {
   });
 
   ipcMain.handle('overlay:copy', (event, payload) => {
-    if (!isOverlaySender(event)) return false;
+    if (!isAppSender(event)) return false;
     const text = payload && typeof payload.text === 'string' ? payload.text : '';
     try {
       clipboard.writeText(text);
@@ -1000,12 +1067,22 @@ function setupIpc() {
   });
 
   ipcMain.handle('history:list', (event) => {
-    if (!isOverlaySender(event)) return [];
+    if (!isAppSender(event)) return [];
     return history.slice();
   });
 
+  ipcMain.handle('history:add', (event, payload) => {
+    if (!isAppSender(event)) return null;
+    return addHistory(payload && payload.text);
+  });
+
+  ipcMain.handle('history:update', (event, payload) => {
+    if (!isAppSender(event)) return false;
+    return updateHistory(payload && payload.id, payload && payload.text);
+  });
+
   ipcMain.handle('history:clear', (event) => {
-    if (!isOverlaySender(event)) return false;
+    if (!isAppSender(event)) return false;
     history = [];
     persistHistory();
     broadcastSettings();
@@ -1013,7 +1090,7 @@ function setupIpc() {
   });
 
   ipcMain.handle('mic:request', async (event) => {
-    if (!isOverlaySender(event)) return { ok: false };
+    if (!isAppSender(event)) return { ok: false };
     if (process.platform === 'darwin') {
       try {
         const granted = await systemPreferences.askForMediaAccess('microphone');
@@ -1026,14 +1103,19 @@ function setupIpc() {
   });
 
   ipcMain.handle('updates:check', async (event) => {
-    if (!isOverlaySender(event)) {
-      return { ok: false, current: app.getVersion(), error: 'Not allowed.' };
+    if (!isAppSender(event)) {
+      return { ok: false, current: appVersion(), error: 'Not allowed.' };
     }
-    return checkForUpdate();
+    const info = await checkForUpdate();
+    if (info.ok) {
+      updateInfo = info;
+      broadcastSettings();
+    }
+    return info;
   });
 
   ipcMain.handle('updates:open', async (event, payload) => {
-    if (!isOverlaySender(event)) return false;
+    if (!isAppSender(event)) return false;
     const requested = payload && typeof payload.url === 'string' ? payload.url : '';
     const safe = requested.startsWith('https://github.com/wayezmok-web/open-wisper/')
       ? requested
@@ -1090,6 +1172,13 @@ async function startApp() {
   registerShortcut();
   startContextWatcher();
   broadcastSettings();
+
+  if (settings.autoUpdate) {
+    autoUpdateTimer = setTimeout(() => {
+      autoUpdateTimer = null;
+      void runAutoUpdateCheck();
+    }, 1800);
+  }
 }
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -1116,6 +1205,10 @@ if (!hasSingleInstanceLock) {
   app.on('before-quit', () => {
     isQuitting = true;
     cancelHide();
+    if (autoUpdateTimer) {
+      clearTimeout(autoUpdateTimer);
+      autoUpdateTimer = null;
+    }
     if (clipboardRestoreTimer) clearTimeout(clipboardRestoreTimer);
     if (contextWatcher) {
       contextWatcher.stop();

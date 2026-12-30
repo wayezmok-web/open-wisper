@@ -142,6 +142,8 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const runIdRef = useRef(0);
   const clientRef = useRef<WhisperClient | null>(null);
   const commandHandlerRef = useRef<(command: string) => void>(() => undefined);
+  const reviewHistoryIdRef = useRef<string | null>(null);
+  const reviewOriginalRef = useRef('');
 
   const time = formatTimer(elapsedMs);
   const bubbleSize = settings?.bubbleSize ?? 52;
@@ -234,6 +236,8 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
 
   function clearReview(): void {
     setReviewText('');
+    reviewHistoryIdRef.current = null;
+    reviewOriginalRef.current = '';
     setFallback(null);
     setErrorState({ title: '', message: '' });
     setCopiedReview(false);
@@ -555,6 +559,19 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       const style = readPrefs().style;
       const styled = applyStyle(cleaned, style) || cleaned;
 
+      // Keep every dictation in the local clipboard history, even if it is declined.
+      reviewOriginalRef.current = styled;
+      reviewHistoryIdRef.current = null;
+      try {
+        if (typeof api.addHistory === 'function') {
+          const item = await api.addHistory(styled);
+          if (item && typeof item.id === 'string') reviewHistoryIdRef.current = item.id;
+        }
+      } catch {
+        // History is best-effort; the review can continue without it.
+      }
+      if (runId !== runIdRef.current) return;
+
       setReviewText(styled);
       setBusyText('Transcribing…');
       setUiPhase('review');
@@ -574,6 +591,19 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     if (!text.trim()) return;
 
     setUiPhase('inserting');
+
+    // If the user edited the text before confirming, save the final wording too.
+    if (text !== reviewOriginalRef.current && reviewHistoryIdRef.current) {
+      try {
+        if (typeof api.updateHistory === 'function') {
+          await api.updateHistory(reviewHistoryIdRef.current, text);
+        }
+      } catch {
+        // The original transcript stays in the history.
+      }
+      if (getPhase() !== 'inserting') return;
+    }
+
     let result: InsertTextResult;
     try {
       result = await api.insertText(text);
@@ -668,7 +698,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setCopiedId(null);
   }
 
-  function updateSetting(patch: { bubbleSize?: number; bubbleOpacity?: number }): void {
+  function updateSetting(patch: { bubbleSize?: number; bubbleOpacity?: number; autoUpdate?: boolean }): void {
     setSettings((previous) => (previous ? { ...previous, ...patch } : previous));
     void api.setSettings(patch).then((next) => {
       if (next) setSettings(next);
@@ -718,6 +748,17 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
 
   const shortcutLabel =
     settings?.shortcutLabel || (api.platform === 'darwin' ? '⌘ + Shift + Space' : 'Ctrl + Shift + Space');
+  const shownUpdate: UpdateInfo | null =
+    updateInfo ??
+    (settings?.updateAvailable
+      ? {
+          ok: true,
+          current: settings.version,
+          latest: settings.latestVersion,
+          updateAvailable: true,
+          url: settings.updateUrl,
+        }
+      : null);
 
   if (view === 'bubble') {
     const style = {
@@ -818,10 +859,20 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   type="range"
                   min={40}
                   max={100}
-                  step={5}
+                  step={1}
                   value={Math.round(bubbleOpacity * 100)}
                   onChange={(event) => updateSetting({ bubbleOpacity: Number(event.target.value) / 100 })}
                   aria-label="Bubble opacity"
+                />
+              </label>
+
+              <label className="setting toggle-row">
+                <span>Auto-update</span>
+                <input
+                  type="checkbox"
+                  checked={settings?.autoUpdate ?? true}
+                  onChange={(event) => updateSetting({ autoUpdate: event.target.checked })}
+                  aria-label="Auto-update"
                 />
               </label>
 
@@ -848,18 +899,18 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                 </button>
               </div>
 
-              {updateInfo && (
-                <p className={`sheet-note${updateInfo.ok ? '' : ' is-error'}`}>
-                  {updateInfo.ok
-                    ? updateInfo.updateAvailable
-                      ? `Version ${updateInfo.latest} is available. `
-                      : `Up to date (v${updateInfo.current}).`
-                    : updateInfo.error}
-                  {updateInfo.ok && updateInfo.updateAvailable && (
+              {shownUpdate && (
+                <p className={`sheet-note${shownUpdate.ok ? '' : ' is-error'}`}>
+                  {shownUpdate.ok
+                    ? shownUpdate.updateAvailable
+                      ? `Version ${shownUpdate.latest} is available. `
+                      : `Up to date (v${shownUpdate.current}).`
+                    : shownUpdate.error}
+                  {shownUpdate.ok && shownUpdate.updateAvailable && (
                     <button
                       type="button"
                       className="text-btn inline"
-                      onClick={() => void api.openUpdate(updateInfo.url || '')}
+                      onClick={() => void api.openUpdate(shownUpdate.url || '')}
                     >
                       Download
                     </button>

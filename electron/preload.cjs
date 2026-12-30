@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('localflowDesktop', {
   dismiss: () => ipcRenderer.invoke('overlay:dismiss'),
   requestMicPermission: () => ipcRenderer.invoke('mic:request'),
   getHistory: () => ipcRenderer.invoke('history:list'),
+  addHistory: (text) => ipcRenderer.invoke('history:add', { text }),
+  updateHistory: (id, text) => ipcRenderer.invoke('history:update', { id, text }),
   clearHistory: () => ipcRenderer.invoke('history:clear'),
   checkUpdate: () => ipcRenderer.invoke('updates:check'),
   openUpdate: (url) => ipcRenderer.invoke('updates:open', { url }),
