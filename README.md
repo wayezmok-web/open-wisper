@@ -52,7 +52,9 @@ npm run desktop:dist
 
 ### Android app
 
-Build an APK for Android 8 or newer with JDK 21 and Android SDK 37:
+Download the Android APK from the releases page: <https://github.com/wayezmok-web/open-wisper/releases/latest>
+
+Or build an APK for Android 8 or newer with JDK 21 and Android SDK 37:
 
 ```bash
 npm run android:apk
