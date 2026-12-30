@@ -2,6 +2,16 @@
 
 OpenWisper is a free voice dictation app for Windows, macOS, Linux, and Android. It also runs in a browser. It runs small speech models on your device, so audio is not sent to a server. It needs no account and no API key.
 
+## Screenshots
+
+![OpenWisper Studio in the browser](docs/screenshots/studio.png)
+
+*Studio: record or upload audio, run a local speech model, and shape the text.*
+
+![OpenWisper floating square on desktop](docs/screenshots/floating-square.png)
+
+*Desktop floating square: resting on the left, recording on the right.*
+
 ## What it does
 
 - The floating square stays above other windows. Press `Ctrl+Shift+Space` on Windows or Linux (`Cmd+Shift+Space` on macOS), speak, then press the shortcut again. The text goes into the field that has focus. If automatic paste is blocked, the text stays on the clipboard and the square shows a Copy button.
