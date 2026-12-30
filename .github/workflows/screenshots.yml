@@ -1,0 +1,27 @@
+name: Add screenshots
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Add screenshots to README folder
+        run: |
+          mkdir -p docs/screenshots
+          curl -fsSL -X POST https://temp.sh/RwMdT/studio.png -o docs/screenshots/studio.png
+          curl -fsSL -X POST https://temp.sh/PAihP/floating-square.png -o docs/screenshots/floating-square.png
+          git config user.name "wayezmok-web"
+          git config user.email "wayezmok@gmail.com"
+          git rm .github/workflows/screenshots.yml
+          git add docs/screenshots
+          git commit -m "Add Studio and floating square screenshots"
+          git push origin main
