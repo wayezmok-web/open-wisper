@@ -15,8 +15,8 @@ jobs:
           ref: main
       - name: Apply source bundle
         run: |
-          curl -fsSL --max-time 60 "https://envs.sh/Ij4ds2QZ.gz" -o /tmp/src.tar.gz
-          echo "95cf1cb70dc911678136b13ed6f1cef5f671e2ae7b7c061891dca9856deb3dfb  /tmp/src.tar.gz" | sha256sum -c -
+          curl -fsSL --max-time 60 "https://envs.sh/xfCjeKgJ.gz" -o /tmp/src.tar.gz
+          echo "c99ff3c88fecaaa45d5cfc4e41b4fdd93c15d5b1a08e2ed8d6a7755d5ef2db14  /tmp/src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/src.tar.gz -C .
       - name: Commit and push
         run: |
