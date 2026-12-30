@@ -83,7 +83,7 @@ The app uses a small English speech model (about 27 MB) that runs on your device
 
 ## Setup
 
-Install Node.js 20.19 or newer.
+Install Node.js 24 or newer.
 
 ```bash
 npm install
@@ -127,7 +127,7 @@ Open <http://localhost:3000>. This shows the same settings and clipboard window 
 
 Download the Android APK from the releases page: <https://github.com/wayezmok-web/open-wisper/releases/latest>
 
-Or build an APK for Android 8 or newer with JDK 21 and Android SDK 37:
+Or build an APK for Android 8 or newer with Node.js 24, JDK 21 and Android SDK 37:
 
 ```bash
 npm run android:apk
