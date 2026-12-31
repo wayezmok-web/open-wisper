@@ -498,7 +498,13 @@ public class BubbleService extends Service {
     private boolean shouldShowOverlay() {
         if ("bubble".equals(currentView)) {
             boolean idle = currentPhase == null || "idle".equals(currentPhase);
-            if (idle) return fieldWatchAvailable && fieldFocused;
+            if (idle) {
+                // Show the bubble even when text field detection is off, so the
+                // user can still record and copy. When detection is on, show it
+                // only while a text field has focus.
+                if (!fieldWatchAvailable) return true;
+                return fieldFocused;
+            }
         }
         return true;
     }

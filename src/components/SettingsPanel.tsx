@@ -68,6 +68,7 @@ export function SettingsPanel() {
   const [chatCopied, setChatCopied] = useState(false);
   const [modelStatus, setModelStatus] = useState('');
   const [modelBusy, setModelBusy] = useState(false);
+  const [page, setPage] = useState<'simple' | 'pro'>('simple');
   const copyTimerRef = useRef<number | null>(null);
   const chatTimerRef = useRef<number | null>(null);
   const historyCountRef = useRef(-1);
@@ -408,481 +409,502 @@ export function SettingsPanel() {
           <span className="settings-version">v{desktop?.version || APP_VERSION}</span>
         </div>
 
-        <div className="settings-groq">
-          <span className="settings-row">
-            <span>Groq speech</span>
-            <span className="settings-value">{savedKey ? 'On' : 'Off (local model)'}</span>
-          </span>
-          <input
-            type={showKey ? 'text' : 'password'}
-            className="settings-key-input"
-            value={keyInput}
-            onChange={(event) => {
-              setKeyDraft(event.target.value);
-              setKeyStatus(null);
-            }}
-            placeholder="Paste your Groq API key (gsk_...)"
-            aria-label="Groq API key"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <div className="settings-key-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void saveKey()}
-              disabled={keySaving}
-            >
-              {keySaving ? 'Checking…' : 'Save key'}
-            </button>
-            {savedKey && (
-              <button type="button" className="btn" onClick={() => setShowKey((value) => !value)}>
-                {showKey ? 'Hide' : 'Show'}
-              </button>
-            )}
-            {savedKey && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  if (api?.copyText) void api.copyText(savedKey);
-                  else void navigator.clipboard?.writeText(savedKey);
-                }}
-              >
-                Copy
-              </button>
-            )}
-            {savedKey && (
-              <button type="button" className="btn" onClick={() => void removeKey()} disabled={keySaving}>
-                Remove key
-              </button>
-            )}
-            <button type="button" className="btn" onClick={() => setAccountOpen(true)}>
-              Make a free account
-            </button>
-            <button type="button" className="settings-link" onClick={openKeyPage}>
-              Get a free key
-            </button>
-          </div>
-          <p className={`settings-note${keyStatus && !keyStatus.ok ? ' is-error' : ''}`}>
-            {keyStatus
-              ? keyStatus.message
-              : savedKey
-                ? 'Groq is on. Your speech goes to Groq with your key.'
-                : 'Add a free Groq key to use Groq speech like Wispr. Without a key, speech uses the local small model on this device.'}
-          </p>
+        <div className="style-tabs" role="tablist" aria-label="Settings pages">
+          <button
+            type="button"
+            role="tab"
+            className={`style-tab${page === 'simple' ? ' is-active' : ''}`}
+            aria-selected={page === 'simple'}
+            onClick={() => setPage('simple')}
+          >
+            Simple
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={`style-tab${page === 'pro' ? ' is-active' : ''}`}
+            aria-selected={page === 'pro'}
+            onClick={() => setPage('pro')}
+          >
+            Professional
+          </button>
         </div>
 
-        <label className="settings-field">
-          <span className="settings-row">
-            <span>Language</span>
-            <span className="settings-value">
-              {LANGUAGES.find((item) => item.code === language)?.label ?? 'Auto detect'}
-            </span>
-          </span>
-          <select
-            className="settings-select"
-            value={language}
-            onChange={(event) => void changeLanguage(event.target.value)}
-            aria-label="Speech language"
-          >
-            {LANGUAGES.map((item) => (
-              <option key={item.code || 'auto'} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {page === 'simple' && (
+          <>
+            <div className="settings-groq">
+              <span className="settings-row">
+                <span>Groq speech</span>
+                <span className="settings-value">{savedKey ? 'On' : 'Off (local model)'}</span>
+              </span>
+              <input
+                type={showKey ? 'text' : 'password'}
+                className="settings-key-input"
+                value={keyInput}
+                onChange={(event) => {
+                  setKeyDraft(event.target.value);
+                  setKeyStatus(null);
+                }}
+                placeholder="Paste your Groq API key (gsk_...)"
+                aria-label="Groq API key"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <div className="settings-key-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void saveKey()}
+                  disabled={keySaving}
+                >
+                  {keySaving ? 'Checking…' : 'Save key'}
+                </button>
+                {savedKey && (
+                  <button type="button" className="btn" onClick={() => setShowKey((value) => !value)}>
+                    {showKey ? 'Hide' : 'Show'}
+                  </button>
+                )}
+                {savedKey && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      if (api?.copyText) void api.copyText(savedKey);
+                      else void navigator.clipboard?.writeText(savedKey);
+                    }}
+                  >
+                    Copy
+                  </button>
+                )}
+                {savedKey && (
+                  <button type="button" className="btn" onClick={() => void removeKey()} disabled={keySaving}>
+                    Remove key
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => setAccountOpen(true)}>
+                  Make a free account
+                </button>
+                <button type="button" className="settings-link" onClick={openKeyPage}>
+                  Get a free key
+                </button>
+              </div>
+              <p className={`settings-note${keyStatus && !keyStatus.ok ? ' is-error' : ''}`}>
+                {keyStatus
+                  ? keyStatus.message
+                  : savedKey
+                    ? 'Groq is on. Your speech goes to Groq with your key.'
+                    : 'Add a free Groq key to use Groq speech like Wispr. Without a key, speech uses the local small model on this device.'}
+              </p>
+            </div>
 
-        <div className="settings-wispr">
-          <span className="settings-row">
-            <span>Dictation mode</span>
-            <span className="settings-value">
-              {WISPR_MODES.find((item) => item.id === wispr.mode)?.label ?? 'Polish'}
-            </span>
-          </span>
-          <div className="seg" role="group" aria-label="Dictation mode">
-            {WISPR_MODES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`seg-btn${wispr.mode === item.id ? ' is-active' : ''}`}
-                onClick={() => void changeWispr({ mode: item.id })}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          <p className="settings-note">
-            {WISPR_MODES.find((item) => item.id === wispr.mode)?.hint}
-          </p>
-
-          {wispr.mode === 'translate' && (
             <label className="settings-field">
               <span className="settings-row">
-                <span>Translate to</span>
-                <span className="settings-value">{targetLanguageName(wispr.targetLanguage)}</span>
+                <span>Language</span>
+                <span className="settings-value">
+                  {LANGUAGES.find((item) => item.code === language)?.label ?? 'Auto detect'}
+                </span>
               </span>
               <select
                 className="settings-select"
-                value={wispr.targetLanguage}
-                onChange={(event) => void changeWispr({ targetLanguage: event.target.value })}
-                aria-label="Translate to language"
+                value={language}
+                onChange={(event) => void changeLanguage(event.target.value)}
+                aria-label="Speech language"
               >
-                {TARGET_LANGUAGES.map((item) => (
-                  <option key={item.code} value={item.code}>
+                {LANGUAGES.map((item) => (
+                  <option key={item.code || 'auto'} value={item.code}>
                     {item.label}
                   </option>
                 ))}
               </select>
             </label>
-          )}
 
-          <label className="settings-field">
-            <span className="settings-row">
-              <span>Speech engine</span>
-              <span className="settings-value">
-                {SPEECH_MODELS.find((item) => item.id === wispr.speechModel)?.label ?? wispr.speechModel}
+            <div className="settings-wispr">
+              <span className="settings-row">
+                <span>Dictation mode</span>
+                <span className="settings-value">
+                  {WISPR_MODES.find((item) => item.id === wispr.mode)?.label ?? 'Polish'}
+                </span>
               </span>
-            </span>
-            <select
-              className="settings-select"
-              value={wispr.speechModel}
-              onChange={(event) => void changeWispr({ speechModel: event.target.value })}
-              aria-label="Speech engine"
-            >
-              {SPEECH_MODELS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} — {item.note}
-                </option>
-              ))}
-            </select>
-          </label>
+              <div className="seg" role="group" aria-label="Dictation mode">
+                {WISPR_MODES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`seg-btn${wispr.mode === item.id ? ' is-active' : ''}`}
+                    onClick={() => void changeWispr({ mode: item.id })}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-note">
+                {WISPR_MODES.find((item) => item.id === wispr.mode)?.hint}
+              </p>
 
-          <label className="settings-field">
-            <span className="settings-row">
-              <span>Polish &amp; translate model</span>
-              <span className="settings-value">
-                {TEXT_MODELS.find((item) => item.id === wispr.textModel)?.label ?? wispr.textModel}
-              </span>
-            </span>
-            <select
-              className="settings-select"
-              value={wispr.textModel}
-              onChange={(event) => void changeWispr({ textModel: event.target.value })}
-              aria-label="Polish and translate model"
-            >
-              {(TEXT_MODELS.some((item) => item.id === wispr.textModel)
-                ? TEXT_MODELS
-                : [{ id: wispr.textModel, label: wispr.textModel, note: 'Saved model' }, ...TEXT_MODELS]
-              ).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} — {item.note}
-                </option>
-              ))}
-            </select>
-          </label>
+              {wispr.mode === 'translate' && (
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Translate to</span>
+                    <span className="settings-value">{targetLanguageName(wispr.targetLanguage)}</span>
+                  </span>
+                  <select
+                    className="settings-select"
+                    value={wispr.targetLanguage}
+                    onChange={(event) => void changeWispr({ targetLanguage: event.target.value })}
+                    aria-label="Translate to language"
+                  >
+                    {TARGET_LANGUAGES.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
 
-          <label className="settings-field">
-            <span className="settings-row">
-              <span>AI chat model</span>
-              <span className="settings-value">
-                {TEXT_MODELS.find((item) => item.id === wispr.chatModel)?.label ?? wispr.chatModel}
-              </span>
-            </span>
-            <select
-              className="settings-select"
-              value={wispr.chatModel}
-              onChange={(event) => void changeWispr({ chatModel: event.target.value })}
-              aria-label="AI chat model"
-            >
-              {(TEXT_MODELS.some((item) => item.id === wispr.chatModel)
-                ? TEXT_MODELS
-                : [{ id: wispr.chatModel, label: wispr.chatModel, note: 'Saved model' }, ...TEXT_MODELS]
-              ).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} — {item.note}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <button type="button" className="btn" onClick={() => void refreshModels()} disabled={modelBusy}>
-            {modelBusy ? 'Refreshing…' : 'Refresh live Groq models'}
-          </button>
-          {modelStatus && <p className="settings-note">{modelStatus}</p>}
-
-          <label className="settings-check">
-            <input
-              type="checkbox"
-              checked={wispr.hindiScript}
-              onChange={(event) => void changeWispr({ hindiScript: event.target.checked })}
-            />
-            <span>
-              Hindi script (हिन्दी)
-              <small>Off writes Hinglish in Roman letters. On writes Devanagari.</small>
-            </span>
-          </label>
-
-          <label className="settings-field">
-            <span className="settings-row">
-              <span>Spellings</span>
-              <span className="settings-value">heard = correct</span>
-            </span>
-            <textarea
-              className="settings-spellings"
-              rows={3}
-              value={wispr.spellings}
-              spellCheck={false}
-              placeholder={'ssblity = accessibility\nnotication = notification\nget hub = GitHub'}
-              onChange={(event) => void changeWispr({ spellings: event.target.value })}
-              aria-label="Custom spellings"
-            />
-          </label>
-          <p className="settings-note">
-            One per line: the word Whisper hears, then =, then the correct word. Applied to every
-            dictation.
-          </p>
-        </div>
-
-        {bubbleState && (
-          <div className="settings-bubble">
-            <span className="settings-row">
-              <span>Floating bubble</span>
-              <span className="settings-value">
-                {!bubbleState.overlay ? 'Permission needed' : bubbleState.running ? 'On' : 'Off'}
-              </span>
-            </span>
-            {!bubbleState.overlay ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void startBubble()}
-                disabled={bubbleBusy}
-              >
-                Allow display over other apps
+            <div className="settings-update">
+              <button type="button" className="btn" onClick={() => void runCheck()} disabled={checking}>
+                <Icon name="download" size={15} />
+                {checking ? 'Checking…' : 'Update'}
               </button>
-            ) : bubbleState.running ? (
-              <button type="button" className="btn" onClick={() => void stopBubble()} disabled={bubbleBusy}>
-                Hide floating bubble
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary" onClick={() => void startBubble()} disabled={bubbleBusy}>
-                Show floating bubble
-              </button>
-            )}
-            {bubbleState.running && bubbleState.battery === false && (
-              <button type="button" className="btn" onClick={allowBackground}>
-                Allow background use
-              </button>
-            )}
-            {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
-              <div className="settings-key-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    api.openFieldWatcherSettings?.();
-                    window.setTimeout(() => void refreshBubble(), 900);
-                  }}
-                >
-                  Turn on text field detection
-                </button>
-                {api?.openAppInfo && (
-                  <button type="button" className="btn" onClick={() => api.openAppInfo?.()}>
-                    Open app info
+              <label className="settings-auto">
+                <input
+                  type="checkbox"
+                  checked={autoUpdate}
+                  onChange={(event) => void toggleAuto(event.target.checked)}
+                />
+                Auto-update
+              </label>
+            </div>
+
+            {update && (
+              <p className={`settings-note${update.ok ? '' : ' is-error'}`}>
+                {update.ok
+                  ? update.updateAvailable
+                    ? `Version ${update.latest} is available.`
+                    : `Up to date (v${update.current}).`
+                  : update.error}
+                {update.ok && update.updateAvailable && (
+                  <button
+                    type="button"
+                    className="settings-link"
+                    onClick={() => void openUpdatePage(api, update.url)}
+                  >
+                    Download
                   </button>
                 )}
-              </div>
-            )}
-            <p className="settings-note">
-              {!bubbleState.overlay
-                ? 'Allow display over other apps for OpenWisper. Android then asks for the microphone.'
-                : !bubbleState.mic
-                  ? 'Allow the microphone so the bubble can record your voice.'
-                  : bubbleState.running
-                    ? bubbleState.fieldWatch
-                      ? 'The bubble shows only while the keyboard is open over a text field, like Wispr Flow. It disappears completely when no text field has focus or the keyboard closes. It also types your dictation into that field. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
-                      : 'The bubble stays hidden until text field detection is on. Turn on text field detection, then open a text field so the keyboard opens. The bubble then appears above the keyboard and types into the field.'
-                    : 'Tap Show floating bubble. It then stays over other apps when you close this app.'}
-            </p>
-            {bubbleState.running && api?.openFieldWatcherSettings && (
-              <p className="settings-note">
-                {bubbleState.fieldWatch
-                  ? 'Text field detection is on. The bubble follows the open text field and types into it, including browser and Google search boxes. Open OpenWisper in Android Settings > Accessibility to turn it off.'
-                  : 'Text field detection is off. Tap the button above and allow OpenWisper text field detection. Android then lets the bubble see the open text field and type into it.'}
               </p>
             )}
-            {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
-              <p className="settings-note">
-                Android 13 or newer can say Restricted setting and keep the switch greyed out. Tap
-                Open app info, tap the three dots at the top right, tap Allow restricted settings,
-                then go back and turn on OpenWisper text field detection.
-              </p>
-            )}
-            {bubbleState.running && bubbleState.battery === false && (
-              <p className="settings-note">
-                If the bubble disappears after you close this app, tap Allow background use. Also
-                allow battery use without limits for OpenWisper in your phone settings.
-              </p>
-            )}
-          </div>
-        )}
-
-        {desktop && api?.platform !== 'ios' && (
-          <>
-            <label className="settings-field">
-              <span className="settings-row">
-                <span>Size</span>
-                <span className="settings-value">{desktop.bubbleSize} px</span>
-              </span>
-              <input
-                type="range"
-                min={44}
-                max={72}
-                step={2}
-                value={desktop.bubbleSize}
-                onChange={(event) => void changeSetting({ bubbleSize: Number(event.target.value) })}
-                aria-label="Bubble size"
-              />
-            </label>
-            <label className="settings-field">
-              <span className="settings-row">
-                <span>Opacity</span>
-                <span className="settings-value">{Math.round(desktop.bubbleOpacity * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={40}
-                max={100}
-                step={1}
-                value={Math.round(desktop.bubbleOpacity * 100)}
-                onChange={(event) =>
-                  void changeSetting({ bubbleOpacity: Number(event.target.value) / 100 })
-                }
-                aria-label="Bubble opacity"
-              />
-            </label>
           </>
         )}
 
-        <div className="settings-update">
-          <button type="button" className="btn" onClick={() => void runCheck()} disabled={checking}>
-            <Icon name="download" size={15} />
-            {checking ? 'Checking…' : 'Update'}
-          </button>
-          <label className="settings-auto">
-            <input
-              type="checkbox"
-              checked={autoUpdate}
-              onChange={(event) => void toggleAuto(event.target.checked)}
-            />
-            Auto-update
-          </label>
-        </div>
+        {page === 'pro' && (
+          <>
+            <div className="settings-wispr">
+              <label className="settings-field">
+                <span className="settings-row">
+                  <span>Speech engine</span>
+                  <span className="settings-value">
+                    {SPEECH_MODELS.find((item) => item.id === wispr.speechModel)?.label ?? wispr.speechModel}
+                  </span>
+                </span>
+                <select
+                  className="settings-select"
+                  value={wispr.speechModel}
+                  onChange={(event) => void changeWispr({ speechModel: event.target.value })}
+                  aria-label="Speech engine"
+                >
+                  {SPEECH_MODELS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label} — {item.note}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-        {update && (
-          <p className={`settings-note${update.ok ? '' : ' is-error'}`}>
-            {update.ok
-              ? update.updateAvailable
-                ? `Version ${update.latest} is available.`
-                : `Up to date (v${update.current}).`
-              : update.error}
-            {update.ok && update.updateAvailable && (
+              <label className="settings-field">
+                <span className="settings-row">
+                  <span>Polish &amp; translate model</span>
+                  <span className="settings-value">
+                    {TEXT_MODELS.find((item) => item.id === wispr.textModel)?.label ?? wispr.textModel}
+                  </span>
+                </span>
+                <select
+                  className="settings-select"
+                  value={wispr.textModel}
+                  onChange={(event) => void changeWispr({ textModel: event.target.value })}
+                  aria-label="Polish and translate model"
+                >
+                  {(TEXT_MODELS.some((item) => item.id === wispr.textModel)
+                    ? TEXT_MODELS
+                    : [{ id: wispr.textModel, label: wispr.textModel, note: 'Saved model' }, ...TEXT_MODELS]
+                  ).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label} — {item.note}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="settings-field">
+                <span className="settings-row">
+                  <span>AI chat model</span>
+                  <span className="settings-value">
+                    {TEXT_MODELS.find((item) => item.id === wispr.chatModel)?.label ?? wispr.chatModel}
+                  </span>
+                </span>
+                <select
+                  className="settings-select"
+                  value={wispr.chatModel}
+                  onChange={(event) => void changeWispr({ chatModel: event.target.value })}
+                  aria-label="AI chat model"
+                >
+                  {(TEXT_MODELS.some((item) => item.id === wispr.chatModel)
+                    ? TEXT_MODELS
+                    : [{ id: wispr.chatModel, label: wispr.chatModel, note: 'Saved model' }, ...TEXT_MODELS]
+                  ).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label} — {item.note}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <button type="button" className="btn" onClick={() => void refreshModels()} disabled={modelBusy}>
+                {modelBusy ? 'Refreshing…' : 'Refresh live Groq models'}
+              </button>
+              {modelStatus && <p className="settings-note">{modelStatus}</p>}
+
+              <label className="settings-field">
+                <span className="settings-row">
+                  <span>Spellings</span>
+                  <span className="settings-value">heard = correct</span>
+                </span>
+                <textarea
+                  className="settings-spellings"
+                  rows={3}
+                  value={wispr.spellings}
+                  spellCheck={false}
+                  placeholder={'ssblity = accessibility\\nnotication = notification\\nget hub = GitHub'}
+                  onChange={(event) => void changeWispr({ spellings: event.target.value })}
+                  aria-label="Custom spellings"
+                />
+              </label>
+              <p className="settings-note">
+                One per line: the word Whisper hears, then =, then the correct word. Applied to every
+                dictation.
+              </p>
+            </div>
+
+            {bubbleState && (
+              <div className="settings-bubble">
+                <span className="settings-row">
+                  <span>Floating bubble</span>
+                  <span className="settings-value">
+                    {!bubbleState.overlay ? 'Permission needed' : bubbleState.running ? 'On' : 'Off'}
+                  </span>
+                </span>
+                {!bubbleState.overlay ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void startBubble()}
+                    disabled={bubbleBusy}
+                  >
+                    Allow display over other apps
+                  </button>
+                ) : bubbleState.running ? (
+                  <button type="button" className="btn" onClick={() => void stopBubble()} disabled={bubbleBusy}>
+                    Hide floating bubble
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-primary" onClick={() => void startBubble()} disabled={bubbleBusy}>
+                    Show floating bubble
+                  </button>
+                )}
+                {bubbleState.running && bubbleState.battery === false && (
+                  <button type="button" className="btn" onClick={allowBackground}>
+                    Allow background use
+                  </button>
+                )}
+                {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
+                  <div className="settings-key-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        api.openFieldWatcherSettings?.();
+                        window.setTimeout(() => void refreshBubble(), 900);
+                      }}
+                    >
+                      Turn on text field detection
+                    </button>
+                    {api?.openAppInfo && (
+                      <button type="button" className="btn" onClick={() => api.openAppInfo?.()}>
+                        Open app info
+                      </button>
+                    )}
+                  </div>
+                )}
+                <p className="settings-note">
+                  {!bubbleState.overlay
+                    ? 'Allow display over other apps for OpenWisper. Android then asks for the microphone.'
+                    : !bubbleState.mic
+                      ? 'Allow the microphone so the bubble can record your voice.'
+                      : bubbleState.running
+                        ? bubbleState.fieldWatch
+                          ? 'The bubble shows only while the keyboard is open over a text field, like Wispr Flow. It disappears completely when no text field has focus or the keyboard closes. It also types your dictation into that field. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
+                          : 'The bubble stays hidden until text field detection is on. Turn on text field detection, then open a text field so the keyboard opens. The bubble then appears above the keyboard and types into the field.'
+                        : 'Tap Show floating bubble. It then stays over other apps when you close this app.'}
+                </p>
+                {bubbleState.running && api?.openFieldWatcherSettings && (
+                  <p className="settings-note">
+                    {bubbleState.fieldWatch
+                      ? 'Text field detection is on. The bubble follows the open text field and types into it, including browser and Google search boxes. Open OpenWisper in Android Settings > Accessibility to turn it off.'
+                      : 'Text field detection is off. Tap the button above and allow OpenWisper text field detection. Android then lets the bubble see the open text field and type into it.'}
+                  </p>
+                )}
+                {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
+                  <p className="settings-note">
+                    Android 13 or newer can say Restricted setting and keep the switch greyed out. Tap
+                    Open app info, tap the three dots at the top right, tap Allow restricted settings,
+                    then go back and turn on OpenWisper text field detection.
+                  </p>
+                )}
+                {bubbleState.running && bubbleState.battery === false && (
+                  <p className="settings-note">
+                    If the bubble disappears after you close this app, tap Allow background use. Also
+                    allow battery use without limits for OpenWisper in your phone settings.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {desktop && api?.platform !== 'ios' && (
+              <>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Size</span>
+                    <span className="settings-value">{desktop.bubbleSize} px</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={44}
+                    max={72}
+                    step={2}
+                    value={desktop.bubbleSize}
+                    onChange={(event) => void changeSetting({ bubbleSize: Number(event.target.value) })}
+                    aria-label="Bubble size"
+                  />
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Opacity</span>
+                    <span className="settings-value">{Math.round(desktop.bubbleOpacity * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={40}
+                    max={100}
+                    step={1}
+                    value={Math.round(desktop.bubbleOpacity * 100)}
+                    onChange={(event) =>
+                      void changeSetting({ bubbleOpacity: Number(event.target.value) / 100 })
+                    }
+                    aria-label="Bubble opacity"
+                  />
+                </label>
+              </>
+            )}
+
+            <div className="settings-turn-off">
+              <button
+                type="button"
+                className="btn btn-turn-off"
+                onClick={() => {
+                  if (api?.turnOff) api.turnOff();
+                  else api?.quitApp?.();
+                }}
+              >
+                <Icon name="power" size={15} />
+                Turn off OpenWisper
+              </button>
+              <p className="settings-note">Stops the floating bubble and closes the app.</p>
+            </div>
+          </>
+        )}
+      </div>
+
+      {page === 'pro' && (
+        <>
+          <div className="app-settings settings-chat">
+            <span className="app-section-title">AI chat</span>
+            <p className="settings-note">
+              Ask a question or ask for a message. Uses your Groq key and the AI chat model above.
+            </p>
+            <textarea
+              className="settings-spellings chat-input"
+              rows={3}
+              value={chatInput}
+              placeholder="Ask anything…"
+              onChange={(event) => {
+                setChatInput(event.target.value);
+                setChatError('');
+              }}
+              aria-label="Ask AI chat"
+            />
+            <div className="settings-key-actions">
+              <button type="button" className="btn btn-primary" onClick={() => void askChat()} disabled={chatBusy}>
+                {chatBusy ? 'Thinking…' : 'Ask'}
+              </button>
+              {chatAnswer && (
+                <button type="button" className="btn" onClick={() => void copyChat()}>
+                  {chatCopied ? 'Copied' : 'Copy reply'}
+                </button>
+              )}
+            </div>
+            {chatError && <p className="settings-note is-error">{chatError}</p>}
+            {chatAnswer && <div className="chat-answer">{chatAnswer}</div>}
+          </div>
+
+          <div className="app-history settings-history">
+            <div className="settings-history-head">
+              <span className="app-section-title">
+                Clipboard{history.length > 0 ? ` (${history.length})` : ''}
+              </span>
               <button
                 type="button"
                 className="settings-link"
-                onClick={() => void openUpdatePage(api, update.url)}
+                onClick={() => void clearAll()}
+                disabled={history.length === 0}
               >
-                Download
+                Clear
               </button>
-            )}
-          </p>
-        )}
-
-        {(api?.turnOff || api?.quitApp) && (
-          <div className="settings-turn-off">
-            <button
-              type="button"
-              className="btn btn-turn-off"
-              onClick={() => {
-                if (api?.turnOff) api.turnOff();
-                else api?.quitApp?.();
-              }}
-            >
-              <Icon name="power" size={15} />
-              Turn off OpenWisper
-            </button>
-            <p className="settings-note">Stops the floating bubble and closes the app.</p>
+            </div>
+            <div className="settings-history-list" aria-live="polite">
+              {history.length === 0 ? (
+                <p className="settings-empty">No texts yet.</p>
+              ) : (
+                history.map((item) => (
+                  <div className="settings-history-item" key={item.id}>
+                    <p>{item.text}</p>
+                    <button
+                      type="button"
+                      className="settings-copy"
+                      onClick={() => void copyItem(item)}
+                      aria-label="Copy text"
+                      title="Copy"
+                    >
+                      <Icon name={copiedId === item.id ? 'check' : 'copy'} size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-        )}
-      </div>
-
-      <div className="app-settings settings-chat">
-        <span className="app-section-title">AI chat</span>
-        <p className="settings-note">
-          Ask a question or ask for a message. Uses your Groq key and the AI chat model above.
-        </p>
-        <textarea
-          className="settings-spellings chat-input"
-          rows={3}
-          value={chatInput}
-          placeholder="Ask anything…"
-          onChange={(event) => {
-            setChatInput(event.target.value);
-            setChatError('');
-          }}
-          aria-label="Ask AI chat"
-        />
-        <div className="settings-key-actions">
-          <button type="button" className="btn btn-primary" onClick={() => void askChat()} disabled={chatBusy}>
-            {chatBusy ? 'Thinking…' : 'Ask'}
-          </button>
-          {chatAnswer && (
-            <button type="button" className="btn" onClick={() => void copyChat()}>
-              {chatCopied ? 'Copied' : 'Copy reply'}
-            </button>
-          )}
-        </div>
-        {chatError && <p className="settings-note is-error">{chatError}</p>}
-        {chatAnswer && <div className="chat-answer">{chatAnswer}</div>}
-      </div>
-
-      <div className="app-history settings-history">
-        <div className="settings-history-head">
-          <span className="app-section-title">
-            Clipboard{history.length > 0 ? ` (${history.length})` : ''}
-          </span>
-          <button
-            type="button"
-            className="settings-link"
-            onClick={() => void clearAll()}
-            disabled={history.length === 0}
-          >
-            Clear
-          </button>
-        </div>
-        <div className="settings-history-list" aria-live="polite">
-          {history.length === 0 ? (
-            <p className="settings-empty">No texts yet.</p>
-          ) : (
-            history.map((item) => (
-              <div className="settings-history-item" key={item.id}>
-                <p>{item.text}</p>
-                <button
-                  type="button"
-                  className="settings-copy"
-                  onClick={() => void copyItem(item)}
-                  aria-label="Copy text"
-                  title="Copy"
-                >
-                  <Icon name={copiedId === item.id ? 'check' : 'copy'} size={14} />
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+        </>
+      )}
     </section>
 
     {accountOpen && (

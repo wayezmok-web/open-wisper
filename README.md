@@ -233,4 +233,3 @@ Then open `ios/App/App.xcodeproj` in Xcode on a Mac. Set your team for signing a
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for what was tested and what was not.
 
 License: MIT.
-

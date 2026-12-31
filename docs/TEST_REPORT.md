@@ -184,3 +184,20 @@ Date: 31 December 2026
 - Not tested on a real Android phone: the bubble hiding on a screen with a keyboard but no text field, and all other on-device visibility and typing behaviour.
 - Release v1.7.6: all jobs passed (Linux, Windows, Android, iOS, macOS desktop). Assets present: `OpenWisper-for-Android.apk` (14,955,405 bytes, SHA-256 `00a97a00f3ddb6d7b8bbf0e17ada1e39db3d78762e2818a35116433f53eb7c5c`), `OpenWisper-for-Apple.ipa`, `OpenWisper-1.7.6.AppImage`, `open-wisper_1.7.6_amd64.deb`, `OpenWisper.Setup.1.7.6.exe`, `OpenWisper-1.7.6-arm64.dmg` and `OpenWisper-1.7.6-arm64-mac.zip`. One Android file and one Apple file are on the release.
   - Downloaded release APK: versionName 1.7.6, versionCode 14, built studio JS has the new visibility note. The APK was not installed or run on a phone here.
+
+## Version 1.7.7
+
+- All Android app features that Apple allows are now also in the iPhone and iPad app:
+  - Added `OpenWisperNativePlugin.swift`, a Capacitor plugin registered in `CapacitorView.swift`. It adds a native settings and clipboard store (UserDefaults), the iOS clipboard (`UIPasteboard`), external link opening in Safari, and the microphone permission request. The iPhone and iPad app uses the same settings, dictation modes, languages, Groq key, AI chat and clipboard history as the Android app.
+  - Added a native microphone recorder on iOS (`AVAudioRecorder`, 16 kHz mono 16-bit PCM as a WAV file, live meter level events). The shared JavaScript trims silence and evens the level, as on Android. Stopping the recorder returns the PCM samples to the shared transcription code.
+  - `androidBridge.ts` now also installs the native bridge on iOS and maps the Capacitor plugin to the same `window.localflowDesktop` shape. `pcmRecorder.ts`, `QuickRecorder.tsx` and `Overlay.tsx` await the native recorder start and stop so both Android and iOS work.
+  - The bubble size and opacity sliders are hidden on iOS because Apple does not allow a floating bubble over other apps or typing into other apps. The floating bubble and its text field typing stay Android and desktop only.
+- Version bumped to 1.7.7 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.7 / versionCode 15, iOS MARKETING_VERSION 1.7.7 / CURRENT_PROJECT_VERSION 15, and the release workflow default tag.
+- Checks:
+  - `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.7.7. `npx cap sync ios`: exit 0 and copied the web files to `ios/App/App/public`.
+  - Local `ios/App/App.xcodeproj/project.pbxproj` now lists `OpenWisperNativePlugin.swift` in the App group and Sources build phase.
+  - Release v1.7.7 (run 53049161826, commit `8cc25ab`): all jobs passed (Linux, Windows, Android, iOS, macOS desktop). The macOS runner compiled the new Swift plugin and built the IPA.
+  - Assets present: `OpenWisper-for-Android.apk` (14,956,189 bytes, SHA-256 `bd9ed36c01c5db5f7a4cb23e1ff1f274b567c67a2e30845b9367e789376e57e1`), `OpenWisper-for-Apple.ipa` (8,700,275 bytes, SHA-256 `58adfe653fcb95d0107b10b78b285f89fae5bf0429a95c46024cd351c3ed50a8`), `OpenWisper-1.7.7.AppImage`, `open-wisper_1.7.7_amd64.deb`, `OpenWisper.Setup.1.7.7.exe`, `OpenWisper-1.7.7-arm64.dmg` and `OpenWisper-1.7.7-arm64-mac.zip`. One Android file and one Apple file are on the release.
+  - Downloaded release APK: versionName 1.7.7, versionCode 15. The APK hash matched the release digest.
+  - Downloaded release IPA: `Info.plist` has bundle id `app.openwisper.mobile`, version 1.7.7, build 15 and `NSMicrophoneUsageDescription`. The app binary contains `OpenWisperNativePlugin`, `OpenWisperNative`, `AVAudioRecorder` and `requestRecordPermission`. The packed web files contain the iOS bridge code (`Paste it into your text field`). The archive has no `_CodeSignature` folder, so it is unsigned.
+- Not tested here: the IPA was not installed or opened on an iPhone or iPad. The native recorder, permission prompt, clipboard copy, link opening and settings storage on a real Apple device were not run. The release APK was not installed or run on a phone.
