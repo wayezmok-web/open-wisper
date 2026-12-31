@@ -30,11 +30,15 @@ Date: 31 December 2026
   - Cancel returns to the bubble.
   - Holding the bubble for 420 ms opens the settings sheet (phase settings / settings).
 - Android APK (local build, `npm run android:apk`, after the last native and page fixes): `release/OpenWisper.apk`, SHA-256 `69b45f9c46f7054c5eababe3d0be6df64ed005feeea8adc978e3294863543bb8`.
+- Android APK from the release workflow (run 52905184980, commit 61be1a2), uploaded to release v1.4.0: `OpenWisper.apk`, 14,923,675 bytes, SHA-256 `691fda6c6fcae00e1d087b7f9a7462fbaba8f343377b4b0e7d024a44592c72fc`.
   - Manifest: versionName 1.4.0, versionCode 4.
   - Permissions include SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, RECEIVE_BOOT_COMPLETED and REQUEST_IGNORE_BATTERY_OPTIMIZATIONS.
   - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone (0x80).
   - Receiver `app.openwisper.mobile.BubbleBootReceiver` for BOOT_COMPLETED.
+  - Signing certificate SHA-256 `D6:3A:C2:13:AA:76:2A:16:AD:CD:4F:62:E9:44:16:94:0B:4B:14:07:CF:DD:7C:8B:40:85:10:4E:B0:D8:DC:89`, the same cert as the v1.0.0 APK.
+  - Page assets include the bubble gear and the Allow background use button.
   - The APK is not installed or run on a device or emulator.
+- Release v1.4.0 has the AppImage, deb, exe, dmg, mac zip and APK assets. The release is the latest release.
 
 ## Not tested here
 
