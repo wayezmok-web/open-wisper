@@ -70,9 +70,24 @@ public class BubbleService extends Service {
     private float density = 1f;
     private int screenWidthDp = 360;
     private int screenHeightDp = 640;
+    private boolean fieldWatchAvailable = false;
+    private boolean fieldFocused = false;
+    private String currentPhase = "idle";
+    private boolean overlayAttached = false;
 
     static boolean isRunning() {
         return running;
+    }
+
+    /** Called by FieldWatchService when a text field opens or closes. */
+    static void onFieldState(boolean available, boolean focused) {
+        BubbleService service = instance;
+        if (service == null || service.mainHandler == null) return;
+        service.mainHandler.post(() -> {
+            service.fieldWatchAvailable = available;
+            service.fieldFocused = focused;
+            service.applyBubbleVisibility();
+        });
     }
 
     static void onExternalSettingsChange() {
@@ -87,6 +102,8 @@ public class BubbleService extends Service {
         mainHandler = new Handler(Looper.getMainLooper());
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         density = getResources().getDisplayMetrics().density;
+        fieldWatchAvailable = FieldWatchService.isConnected();
+        fieldFocused = FieldWatchService.isFieldFocused();
         createNotificationChannel();
 
         Notification notification = buildNotification();
@@ -146,11 +163,14 @@ public class BubbleService extends Service {
             WebView view = webView;
             webView = null;
             BridgeHub.clearOverlay(view);
-            try {
-                windowManager.removeView(view);
-            } catch (Exception ignored) {
-                // The view may already be removed.
+            if (overlayAttached) {
+                try {
+                    windowManager.removeView(view);
+                } catch (Exception ignored) {
+                    // The view may already be removed.
+                }
             }
+            overlayAttached = false;
             try {
                 view.destroy();
             } catch (Exception ignored) {
@@ -291,6 +311,7 @@ public class BubbleService extends Service {
         BridgeHub.registerOverlay(view);
         try {
             windowManager.addView(view, params);
+            overlayAttached = true;
         } catch (Exception e) {
             webView = null;
             BridgeHub.clearOverlay(view);
@@ -303,6 +324,7 @@ public class BubbleService extends Service {
             return;
         }
         view.loadUrl(BASE_URL + "overlay.html");
+        applyBubbleVisibility();
     }
 
     private WebResourceResponse serveAsset(String path) {
@@ -395,6 +417,7 @@ public class BubbleService extends Service {
         String target = view == null ? "bubble" : view;
         if ("bubble".equals(phase)) target = "bubble";
         currentView = target;
+        currentPhase = phase == null ? "idle" : phase;
 
         int widthDp;
         int heightDp;
@@ -450,21 +473,57 @@ public class BubbleService extends Service {
         } else {
             params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED;
         }
-        try {
-            windowManager.updateViewLayout(webView, params);
-            webView.invalidateOutline();
-        } catch (Exception ignored) {
-            // The view may be gone.
+        applyBubbleVisibility();
+        if (overlayAttached) {
+            try {
+                windowManager.updateViewLayout(webView, params);
+                webView.invalidateOutline();
+            } catch (Exception ignored) {
+                // The view may be gone.
+            }
+            if (focusable) {
+                webView.requestFocus();
+            } else {
+                webView.clearFocus();
+            }
         }
-        if (focusable) {
-            webView.requestFocus();
-        } else {
-            webView.clearFocus();
+    }
+
+    /** Show only when a text field is open (or while recording or a panel is open). */
+    private boolean shouldShowOverlay() {
+        if (fieldWatchAvailable && "bubble".equals(currentView)) {
+            boolean idle = currentPhase == null || "idle".equals(currentPhase);
+            if (idle && !fieldFocused) return false;
+        }
+        return true;
+    }
+
+    private void applyBubbleVisibility() {
+        if (webView == null || params == null) return;
+        boolean show = shouldShowOverlay();
+        if (!show) {
+            if (overlayAttached) {
+                try {
+                    windowManager.removeView(webView);
+                } catch (Exception ignored) {
+                    // The view may already be removed.
+                }
+                overlayAttached = false;
+            }
+            return;
+        }
+        if (!overlayAttached) {
+            try {
+                windowManager.addView(webView, params);
+                overlayAttached = true;
+            } catch (Exception ignored) {
+                // The overlay may not be ready yet.
+            }
         }
     }
 
     private void moveBubble(float dx, float dy) {
-        if (webView == null || params == null) return;
+        if (webView == null || params == null || !overlayAttached) return;
         if (!"bubble".equals(currentView)) return;
         bubbleLeftDp += Math.round(dx);
         bubbleTopDp += Math.round(dy);
@@ -556,6 +615,16 @@ public class BubbleService extends Service {
         public boolean requestMicPermission() {
             return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface
+        public boolean isFieldWatcherEnabled() {
+            return FieldWatchService.isConnected();
+        }
+
+        @JavascriptInterface
+        public boolean openFieldWatcherSettings() {
+            return OpenWisperBridge.openAccessibilitySettings(BubbleService.this);
         }
 
         @JavascriptInterface

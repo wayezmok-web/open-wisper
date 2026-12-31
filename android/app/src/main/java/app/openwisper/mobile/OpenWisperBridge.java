@@ -49,6 +49,7 @@ public class OpenWisperBridge {
             out.put("mic", hasMic());
             out.put("battery", ignoringBattery());
             out.put("enabled", OverlayStore.bubbleEnabled(activity));
+            out.put("fieldWatch", FieldWatchService.isConnected());
         } catch (Exception ignored) {
             // Keep the stored values below.
         }
@@ -113,6 +114,27 @@ public class OpenWisperBridge {
             url = "https://github.com/wayezmok-web/open-wisper/releases/latest";
         }
         return openBrowser(context(), url);
+    }
+
+    @JavascriptInterface
+    public boolean openFieldWatcherSettings() {
+        return openAccessibilitySettings(activity);
+    }
+
+    @JavascriptInterface
+    public boolean isFieldWatcherEnabled() {
+        return FieldWatchService.isConnected();
+    }
+
+    static boolean openAccessibilitySettings(Context context) {
+        try {
+            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @JavascriptInterface

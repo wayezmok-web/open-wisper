@@ -5,11 +5,24 @@ import { APP_VERSION, checkForUpdates, openUpdatePage } from '../lib/updates';
 import {
   GROQ_CONSOLE_URL,
   cleanGroqKey,
+  fetchGroqModels,
   readLocalGroqKey,
   verifyGroqKey,
   writeLocalGroqKey,
 } from '../lib/groq';
 import { LANGUAGES, normalizeLanguage, readLocalLanguage, writeLocalLanguage } from '../lib/languages';
+import {
+  SPEECH_MODELS,
+  TARGET_LANGUAGES,
+  TEXT_MODELS,
+  WISPR_MODES,
+  askAssistant,
+  normalizeWisprPrefs,
+  readLocalWisprPrefs,
+  targetLanguageName,
+  writeLocalWisprPrefs,
+} from '../lib/wispr';
+import type { WisprPrefs } from '../lib/wispr';
 
 const AUTO_KEY = 'openwisper.autoUpdate.v1';
 
@@ -46,7 +59,17 @@ export function SettingsPanel() {
   const [keySaving, setKeySaving] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [browserLanguage, setBrowserLanguage] = useState<string>(readLocalLanguage);
+  const [localWispr, setLocalWispr] = useState<WisprPrefs>(readLocalWisprPrefs);
+  const [showKey, setShowKey] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatAnswer, setChatAnswer] = useState('');
+  const [chatError, setChatError] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatCopied, setChatCopied] = useState(false);
+  const [modelStatus, setModelStatus] = useState('');
+  const [modelBusy, setModelBusy] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const chatTimerRef = useRef<number | null>(null);
   const historyCountRef = useRef(-1);
   const autoCheckedRef = useRef(false);
 
@@ -69,6 +92,94 @@ export function SettingsPanel() {
   const savedKey = cleanGroqKey(usingSettingsApi ? desktop?.groqApiKey ?? '' : browserKey);
   const keyInput = keyDraft ?? savedKey;
   const language = normalizeLanguage(usingSettingsApi ? desktop?.language : browserLanguage);
+  const wispr = normalizeWisprPrefs(
+    usingSettingsApi && desktop
+      ? {
+          mode: desktop.mode as WisprPrefs['mode'],
+          targetLanguage: desktop.targetLanguage,
+          hindiScript: desktop.hindiScript,
+          spellings: desktop.spellings,
+          speechModel: desktop.speechModel,
+          textModel: desktop.textModel,
+          chatModel: desktop.chatModel,
+        }
+      : localWispr,
+  );
+
+  async function changeWispr(patch: Partial<WisprPrefs>): Promise<void> {
+    if (usingSettingsApi && api?.setSettings) {
+      setDesktop((previous) => (previous ? { ...previous, ...patch } : previous));
+      try {
+        const next = await api.setSettings(patch);
+        if (next) applySettings(next);
+      } catch {
+        // The next settings event will correct the value.
+      }
+      return;
+    }
+    setLocalWispr(writeLocalWisprPrefs(patch));
+  }
+
+  async function refreshModels(): Promise<void> {
+    if (!savedKey) {
+      setModelStatus('Add a Groq API key first to see the live models.');
+      return;
+    }
+    setModelBusy(true);
+    setModelStatus('');
+    try {
+      const ids = await fetchGroqModels(savedKey);
+      const speechCount = ids.filter((id) => /whisper|transcribe|stt/i.test(id)).length;
+      const textCount = ids.length - speechCount;
+      setModelStatus(`Groq lists ${ids.length} live models (${speechCount} speech, ${textCount} text). Missing picks fall back to the other free models.`);
+    } catch (error) {
+      setModelStatus(error instanceof Error ? error.message : 'Could not refresh the Groq model list.');
+    } finally {
+      setModelBusy(false);
+    }
+  }
+
+  async function askChat(): Promise<void> {
+    const question = chatInput.trim();
+    if (!question) {
+      setChatError('Type a question first.');
+      return;
+    }
+    if (!savedKey) {
+      setChatError('AI chat needs a Groq API key. Add one above first.');
+      return;
+    }
+    setChatBusy(true);
+    setChatError('');
+    setChatAnswer('');
+    setChatCopied(false);
+    try {
+      setChatAnswer(await askAssistant(savedKey, wispr.chatModel, question));
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'AI chat failed. Try again.');
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
+  async function copyChat(): Promise<void> {
+    if (!chatAnswer) return;
+    try {
+      if (api?.copyText) {
+        await api.copyText(chatAnswer);
+      } else {
+        await navigator.clipboard.writeText(chatAnswer);
+      }
+      setChatCopied(true);
+      if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
+      chatTimerRef.current = window.setTimeout(() => {
+        chatTimerRef.current = null;
+        setChatCopied(false);
+      }, 1400);
+    } catch {
+      setChatError('Could not copy the reply. Select it and copy by hand.');
+    }
+  }
 
   async function changeLanguage(code: string): Promise<void> {
     const clean = normalizeLanguage(code);
@@ -194,6 +305,7 @@ export function SettingsPanel() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -302,7 +414,7 @@ export function SettingsPanel() {
             <span className="settings-value">{savedKey ? 'On' : 'Off (local model)'}</span>
           </span>
           <input
-            type="password"
+            type={showKey ? 'text' : 'password'}
             className="settings-key-input"
             value={keyInput}
             onChange={(event) => {
@@ -323,6 +435,23 @@ export function SettingsPanel() {
             >
               {keySaving ? 'Checking…' : 'Save key'}
             </button>
+            {savedKey && (
+              <button type="button" className="btn" onClick={() => setShowKey((value) => !value)}>
+                {showKey ? 'Hide' : 'Show'}
+              </button>
+            )}
+            {savedKey && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (api?.copyText) void api.copyText(savedKey);
+                  else void navigator.clipboard?.writeText(savedKey);
+                }}
+              >
+                Copy
+              </button>
+            )}
             {savedKey && (
               <button type="button" className="btn" onClick={() => void removeKey()} disabled={keySaving}>
                 Remove key
@@ -365,6 +494,157 @@ export function SettingsPanel() {
           </select>
         </label>
 
+        <div className="settings-wispr">
+          <span className="settings-row">
+            <span>Dictation mode</span>
+            <span className="settings-value">
+              {WISPR_MODES.find((item) => item.id === wispr.mode)?.label ?? 'Polish'}
+            </span>
+          </span>
+          <div className="seg" role="group" aria-label="Dictation mode">
+            {WISPR_MODES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`seg-btn${wispr.mode === item.id ? ' is-active' : ''}`}
+                onClick={() => void changeWispr({ mode: item.id })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <p className="settings-note">
+            {WISPR_MODES.find((item) => item.id === wispr.mode)?.hint}
+          </p>
+
+          {wispr.mode === 'translate' && (
+            <label className="settings-field">
+              <span className="settings-row">
+                <span>Translate to</span>
+                <span className="settings-value">{targetLanguageName(wispr.targetLanguage)}</span>
+              </span>
+              <select
+                className="settings-select"
+                value={wispr.targetLanguage}
+                onChange={(event) => void changeWispr({ targetLanguage: event.target.value })}
+                aria-label="Translate to language"
+              >
+                {TARGET_LANGUAGES.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="settings-field">
+            <span className="settings-row">
+              <span>Speech engine</span>
+              <span className="settings-value">
+                {SPEECH_MODELS.find((item) => item.id === wispr.speechModel)?.label ?? wispr.speechModel}
+              </span>
+            </span>
+            <select
+              className="settings-select"
+              value={wispr.speechModel}
+              onChange={(event) => void changeWispr({ speechModel: event.target.value })}
+              aria-label="Speech engine"
+            >
+              {SPEECH_MODELS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label} — {item.note}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="settings-field">
+            <span className="settings-row">
+              <span>Polish &amp; translate model</span>
+              <span className="settings-value">
+                {TEXT_MODELS.find((item) => item.id === wispr.textModel)?.label ?? wispr.textModel}
+              </span>
+            </span>
+            <select
+              className="settings-select"
+              value={wispr.textModel}
+              onChange={(event) => void changeWispr({ textModel: event.target.value })}
+              aria-label="Polish and translate model"
+            >
+              {(TEXT_MODELS.some((item) => item.id === wispr.textModel)
+                ? TEXT_MODELS
+                : [{ id: wispr.textModel, label: wispr.textModel, note: 'Saved model' }, ...TEXT_MODELS]
+              ).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label} — {item.note}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="settings-field">
+            <span className="settings-row">
+              <span>AI chat model</span>
+              <span className="settings-value">
+                {TEXT_MODELS.find((item) => item.id === wispr.chatModel)?.label ?? wispr.chatModel}
+              </span>
+            </span>
+            <select
+              className="settings-select"
+              value={wispr.chatModel}
+              onChange={(event) => void changeWispr({ chatModel: event.target.value })}
+              aria-label="AI chat model"
+            >
+              {(TEXT_MODELS.some((item) => item.id === wispr.chatModel)
+                ? TEXT_MODELS
+                : [{ id: wispr.chatModel, label: wispr.chatModel, note: 'Saved model' }, ...TEXT_MODELS]
+              ).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label} — {item.note}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button type="button" className="btn" onClick={() => void refreshModels()} disabled={modelBusy}>
+            {modelBusy ? 'Refreshing…' : 'Refresh live Groq models'}
+          </button>
+          {modelStatus && <p className="settings-note">{modelStatus}</p>}
+
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={wispr.hindiScript}
+              onChange={(event) => void changeWispr({ hindiScript: event.target.checked })}
+            />
+            <span>
+              Hindi script (हिन्दी)
+              <small>Off writes Hinglish in Roman letters. On writes Devanagari.</small>
+            </span>
+          </label>
+
+          <label className="settings-field">
+            <span className="settings-row">
+              <span>Spellings</span>
+              <span className="settings-value">heard = correct</span>
+            </span>
+            <textarea
+              className="settings-spellings"
+              rows={3}
+              value={wispr.spellings}
+              spellCheck={false}
+              placeholder={'ssblity = accessibility\nnotication = notification\nget hub = GitHub'}
+              onChange={(event) => void changeWispr({ spellings: event.target.value })}
+              aria-label="Custom spellings"
+            />
+          </label>
+          <p className="settings-note">
+            One per line: the word Whisper hears, then =, then the correct word. Applied to every
+            dictation.
+          </p>
+        </div>
+
         {bubbleState && (
           <div className="settings-bubble">
             <span className="settings-row">
@@ -396,15 +676,36 @@ export function SettingsPanel() {
                 Allow background use
               </button>
             )}
+            {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  api.openFieldWatcherSettings?.();
+                  window.setTimeout(() => void refreshBubble(), 900);
+                }}
+              >
+                Turn on text field detection
+              </button>
+            )}
             <p className="settings-note">
               {!bubbleState.overlay
                 ? 'Allow display over other apps for OpenWisper. Android then asks for the microphone.'
                 : !bubbleState.mic
                   ? 'Allow the microphone so the bubble can record your voice.'
                   : bubbleState.running
-                    ? 'The bubble floats over other apps and starts again when you open this app. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
+                    ? bubbleState.fieldWatch
+                      ? 'The bubble shows only when a text field or keyboard is open. It disappears completely otherwise. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
+                      : 'The bubble floats over other apps and starts again when you open this app. Turn on text field detection so it disappears when no text field is open.'
                     : 'Tap Show floating bubble. It then stays over other apps when you close this app.'}
             </p>
+            {bubbleState.running && api?.openFieldWatcherSettings && (
+              <p className="settings-note">
+                {bubbleState.fieldWatch
+                  ? 'Text field detection is on. Open OpenWisper in Android Settings > Accessibility to turn it off.'
+                  : 'Text field detection is off. Turn it on in Android Settings > Accessibility > Installed apps > OpenWisper text field detection.'}
+              </p>
+            )}
             {bubbleState.running && bubbleState.battery === false && (
               <p className="settings-note">
                 If the bubble disappears after you close this app, tap Allow background use. Also
@@ -501,6 +802,36 @@ export function SettingsPanel() {
             <p className="settings-note">Stops the floating bubble and closes the app.</p>
           </div>
         )}
+      </div>
+
+      <div className="app-settings settings-chat">
+        <span className="app-section-title">AI chat</span>
+        <p className="settings-note">
+          Ask a question or ask for a message. Uses your Groq key and the AI chat model above.
+        </p>
+        <textarea
+          className="settings-spellings chat-input"
+          rows={3}
+          value={chatInput}
+          placeholder="Ask anything…"
+          onChange={(event) => {
+            setChatInput(event.target.value);
+            setChatError('');
+          }}
+          aria-label="Ask AI chat"
+        />
+        <div className="settings-key-actions">
+          <button type="button" className="btn btn-primary" onClick={() => void askChat()} disabled={chatBusy}>
+            {chatBusy ? 'Thinking…' : 'Ask'}
+          </button>
+          {chatAnswer && (
+            <button type="button" className="btn" onClick={() => void copyChat()}>
+              {chatCopied ? 'Copied' : 'Copy reply'}
+            </button>
+          )}
+        </div>
+        {chatError && <p className="settings-note is-error">{chatError}</p>}
+        {chatAnswer && <div className="chat-answer">{chatAnswer}</div>}
       </div>
 
       <div className="app-history settings-history">

@@ -4,4 +4,7 @@
     <string name="title_activity_main">OpenWisper</string>
     <string name="package_name">app.openwisper.mobile</string>
     <string name="custom_url_scheme">app.openwisper.mobile</string>
+    <string name="field_watch_label">OpenWisper text field detection</string>
+    <string name="field_watch_description">Shows the OpenWisper bubble only when a text field or keyboard is open.</string>
+    <string name="field_watch_summary">Hides the bubble when there is no text field on screen.</string>
 </resources>

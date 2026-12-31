@@ -106,6 +106,7 @@ export async function verifyGroqKey(rawKey: string): Promise<{ ok: boolean; mess
 export interface GroqTranscribeOptions {
   language?: string;
   prompt?: string;
+  model?: string;
   onStage?: (stage: 'upload' | 'fallback') => void;
 }
 
@@ -189,9 +190,13 @@ export async function transcribeWithGroq(
 
   const wav = encodeWav(samples);
   let lastError: GroqError | null = null;
+  const models: string[] = [];
+  const chosen = typeof options.model === 'string' ? options.model.trim() : '';
+  if (GROQ_MODELS.includes(chosen)) models.push(chosen);
+  for (const id of GROQ_MODELS) if (!models.includes(id)) models.push(id);
 
-  for (let index = 0; index < GROQ_MODELS.length; index += 1) {
-    const model = GROQ_MODELS[index];
+  for (let index = 0; index < models.length; index += 1) {
+    const model = models[index];
     options.onStage?.(index === 0 ? 'upload' : 'fallback');
     try {
       const text = await requestGroq(key, wav, model, options);
@@ -205,4 +210,32 @@ export async function transcribeWithGroq(
   }
 
   throw lastError ?? new GroqError('Groq found no speech. Try again a little closer to the microphone.');
+}
+
+/** Fetch the model ids that are live on this Groq account. */
+export async function fetchGroqModels(rawKey: string): Promise<string[]> {
+  const key = cleanGroqKey(rawKey);
+  if (!key) throw new GroqError('Add your Groq API key in Settings first.', true);
+  let response: Response;
+  try {
+    response = await fetch(`${GROQ_API_BASE}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+  } catch {
+    throw new GroqError('Could not reach Groq. Check your internet and try again.');
+  }
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new GroqError('Groq did not accept this key. Check or make a new key in Settings.', true);
+    }
+    throw new GroqError(`Groq could not list models (error ${response.status}).`);
+  }
+  try {
+    const data = (await response.json()) as { data?: { id?: unknown }[] };
+    return (data?.data ?? [])
+      .map((item) => (typeof item?.id === 'string' ? item.id : ''))
+      .filter(Boolean);
+  } catch {
+    throw new GroqError('Groq sent a model list that could not be read.');
+  }
 }

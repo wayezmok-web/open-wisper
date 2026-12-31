@@ -15,6 +15,8 @@ import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
 import { cleanGroqKey, readLocalGroqKey, transcribeWithGroq } from '../lib/groq';
 import { normalizeLanguage, readLocalLanguage } from '../lib/languages';
+import { readLocalWisprPrefs, shapeTranscript } from '../lib/wispr';
+import type { WisprPrefs } from '../lib/wispr';
 import { addHistory } from '../lib/history';
 
 type Phase = 'idle' | 'prompt' | 'requesting' | 'recording' | 'processing' | 'review' | 'error';
@@ -156,19 +158,29 @@ export function QuickRecorder() {
     setBothPhase('idle');
   }
 
-  async function readSpeechConfig(): Promise<{ key: string; language: string }> {
+  async function readSpeechConfig(): Promise<{ key: string; language: string; wispr: WisprPrefs }> {
+    const fallback = readLocalWisprPrefs();
     if (api?.getSettings) {
       try {
         const current = await api.getSettings();
         return {
           key: cleanGroqKey(current?.groqApiKey),
           language: normalizeLanguage(current?.language),
+          wispr: {
+            mode: (current?.mode as WisprPrefs['mode']) ?? fallback.mode,
+            targetLanguage: current?.targetLanguage ?? fallback.targetLanguage,
+            hindiScript: current?.hindiScript ?? fallback.hindiScript,
+            spellings: current?.spellings ?? fallback.spellings,
+            speechModel: current?.speechModel ?? fallback.speechModel,
+            textModel: current?.textModel ?? fallback.textModel,
+            chatModel: current?.chatModel ?? fallback.chatModel,
+          },
         };
       } catch {
-        return { key: '', language: '' };
+        return { key: '', language: '', wispr: fallback };
       }
     }
-    return { key: readLocalGroqKey(), language: readLocalLanguage() };
+    return { key: readLocalGroqKey(), language: readLocalLanguage(), wispr: fallback };
   }
 
   async function transcribeSamples(runId: number, samples: Float32Array): Promise<void> {
@@ -186,6 +198,7 @@ export function QuickRecorder() {
       try {
         const transcript = await transcribeWithGroq(groqKey, samples, {
           language: language || undefined,
+          model: speechConfig.wispr.speechModel,
           onStage: (stage) => {
             if (runId !== runIdRef.current) return;
             setBusyText(
@@ -257,7 +270,26 @@ export function QuickRecorder() {
       }
     }
 
-    const styled = applyStyle(cleaned, prefs.style) || cleaned;
+    let styled: string;
+    try {
+      setBusyText('Finishing the text…');
+      styled =
+        (await shapeTranscript(cleaned, {
+          mode: speechConfig.wispr.mode,
+          targetLanguage: speechConfig.wispr.targetLanguage,
+          hindiScript: speechConfig.wispr.hindiScript,
+          spellings: speechConfig.wispr.spellings,
+          groqKey,
+          textModel: speechConfig.wispr.textModel,
+          localStyle: prefs.style,
+        })) || applyStyle(cleaned, prefs.style) || cleaned;
+    } catch (shapeError) {
+      if (runId === runIdRef.current) {
+        fail(shapeError instanceof Error ? shapeError.message : 'Could not finish the text.');
+      }
+      return;
+    }
+    if (runId !== runIdRef.current) return;
     void addHistory(api, styled);
     await deliverToClipboard(styled, runId);
   }

@@ -35,9 +35,6 @@ if (!fs.existsSync(source)) {
 
 const outDir = path.join(root, 'release');
 fs.mkdirSync(outDir, { recursive: true });
-const target = path.join(outDir, 'OpenWisper.apk');
+const target = path.join(outDir, 'OpenWisper-for-Android.apk');
 fs.copyFileSync(source, target);
-// Also keep the named copy that the release uploads for Android phones.
-const named = path.join(outDir, 'OpenWisper for Android.apk');
-fs.copyFileSync(source, named);
 console.log(`APK written to ${path.relative(root, target)} (${(fs.statSync(target).size / 1048576).toFixed(1)} MB)`);

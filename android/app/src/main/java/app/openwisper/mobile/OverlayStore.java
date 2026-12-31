@@ -17,6 +17,13 @@ final class OverlayStore {
     private static final String KEY_AUTO_UPDATE = "auto_update";
     private static final String KEY_GROQ_KEY = "groq_api_key";
     private static final String KEY_LANGUAGE = "language";
+    private static final String KEY_MODE = "mode";
+    private static final String KEY_TARGET_LANGUAGE = "target_language";
+    private static final String KEY_HINDI_SCRIPT = "hindi_script";
+    private static final String KEY_SPELLINGS = "spellings";
+    private static final String KEY_SPEECH_MODEL = "speech_model";
+    private static final String KEY_TEXT_MODEL = "text_model";
+    private static final String KEY_CHAT_MODEL = "chat_model";
     private static final String KEY_BUBBLE_X = "bubble_x";
     private static final String KEY_BUBBLE_Y = "bubble_y";
     private static final String KEY_BUBBLE_ENABLED = "bubble_enabled";
@@ -55,6 +62,43 @@ final class OverlayStore {
         return value != null && value.matches("[a-z]{2,3}") ? value : "";
     }
 
+    static String mode(Context context) {
+        String value = prefs(context).getString(KEY_MODE, "polish");
+        if ("write".equals(value) || "translate".equals(value) || "polish".equals(value)) return value;
+        return "polish";
+    }
+
+    static String targetLanguage(Context context) {
+        String value = prefs(context).getString(KEY_TARGET_LANGUAGE, "en");
+        return value != null && value.matches("[a-z]{2,3}|hinglish") ? value : "en";
+    }
+
+    static boolean hindiScript(Context context) {
+        return prefs(context).getBoolean(KEY_HINDI_SCRIPT, false);
+    }
+
+    static String spellings(Context context) {
+        String value = prefs(context).getString(KEY_SPELLINGS, "");
+        if (value == null) return "";
+        return value.length() > 4000 ? value.substring(0, 4000) : value;
+    }
+
+    static String speechModel(Context context) {
+        String value = prefs(context).getString(KEY_SPEECH_MODEL, "whisper-large-v3");
+        if ("whisper-large-v3".equals(value) || "whisper-large-v3-turbo".equals(value)) return value;
+        return "whisper-large-v3";
+    }
+
+    static String textModel(Context context) {
+        String value = prefs(context).getString(KEY_TEXT_MODEL, "qwen/qwen3.8-27b");
+        return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9._/-]{1,79}") ? value : "qwen/qwen3.8-27b";
+    }
+
+    static String chatModel(Context context) {
+        String value = prefs(context).getString(KEY_CHAT_MODEL, "qwen/qwen3.8-27b");
+        return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9._/-]{1,79}") ? value : "qwen/qwen3.8-27b";
+    }
+
     static JSONObject settingsJson(Context context) {
         JSONObject out = new JSONObject();
         try {
@@ -63,6 +107,13 @@ final class OverlayStore {
             out.put("autoUpdate", autoUpdate(context));
             out.put("groqApiKey", groqApiKey(context));
             out.put("language", language(context));
+            out.put("mode", mode(context));
+            out.put("targetLanguage", targetLanguage(context));
+            out.put("hindiScript", hindiScript(context));
+            out.put("spellings", spellings(context));
+            out.put("speechModel", speechModel(context));
+            out.put("textModel", textModel(context));
+            out.put("chatModel", chatModel(context));
             out.put("historyCount", history(context).length());
         } catch (JSONException ignored) {
             // These keys cannot fail.
@@ -97,6 +148,42 @@ final class OverlayStore {
                     String lang = patch.optString("language", "").trim().toLowerCase();
                     if (!lang.matches("[a-z]{2,3}")) lang = "";
                     editor.putString(KEY_LANGUAGE, lang);
+                }
+                if (patch.has("mode")) {
+                    String mode = patch.optString("mode", "polish").trim().toLowerCase();
+                    if (!"write".equals(mode) && !"translate".equals(mode)) mode = "polish";
+                    editor.putString(KEY_MODE, mode);
+                }
+                if (patch.has("targetLanguage")) {
+                    String target = patch.optString("targetLanguage", "en").trim().toLowerCase();
+                    if (!target.matches("[a-z]{2,3}|hinglish")) target = "en";
+                    editor.putString(KEY_TARGET_LANGUAGE, target);
+                }
+                if (patch.has("hindiScript")) {
+                    editor.putBoolean(KEY_HINDI_SCRIPT, patch.optBoolean("hindiScript", false));
+                }
+                if (patch.has("spellings")) {
+                    String spellings = patch.optString("spellings", "");
+                    if (spellings == null) spellings = "";
+                    if (spellings.length() > 4000) spellings = spellings.substring(0, 4000);
+                    editor.putString(KEY_SPELLINGS, spellings);
+                }
+                if (patch.has("speechModel")) {
+                    String model = patch.optString("speechModel", "whisper-large-v3").trim();
+                    if (!"whisper-large-v3".equals(model) && !"whisper-large-v3-turbo".equals(model)) {
+                        model = "whisper-large-v3";
+                    }
+                    editor.putString(KEY_SPEECH_MODEL, model);
+                }
+                if (patch.has("textModel")) {
+                    String model = patch.optString("textModel", "qwen/qwen3.8-27b").trim();
+                    if (!model.matches("[A-Za-z0-9][A-Za-z0-9._/-]{1,79}")) model = "qwen/qwen3.8-27b";
+                    editor.putString(KEY_TEXT_MODEL, model);
+                }
+                if (patch.has("chatModel")) {
+                    String model = patch.optString("chatModel", "qwen/qwen3.8-27b").trim();
+                    if (!model.matches("[A-Za-z0-9][A-Za-z0-9._/-]{1,79}")) model = "qwen/qwen3.8-27b";
+                    editor.putString(KEY_CHAT_MODEL, model);
                 }
                 editor.apply();
             } catch (JSONException ignored) {

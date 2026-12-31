@@ -55,6 +55,13 @@ const DEFAULT_SETTINGS = Object.freeze({
   autoUpdate: true,
   groqApiKey: '',
   language: '',
+  mode: 'polish',
+  targetLanguage: 'en',
+  hindiScript: false,
+  spellings: '',
+  speechModel: 'whisper-large-v3',
+  textModel: 'qwen/qwen3.8-27b',
+  chatModel: 'qwen/qwen3.8-27b',
 });
 const MIN_BUBBLE_SIZE = 44;
 const MAX_BUBBLE_SIZE = 72;
@@ -152,6 +159,31 @@ function normalizeLanguage(value) {
   return /^[a-z]{2,3}$/.test(code) ? code : '';
 }
 
+function normalizeMode(value) {
+  return value === 'write' || value === 'translate' || value === 'polish' ? value : 'polish';
+}
+
+function normalizeTargetLanguage(value) {
+  if (typeof value !== 'string') return 'en';
+  const code = value.trim().toLowerCase();
+  return code === 'hinglish' || /^[a-z]{2,3}$/.test(code) ? code : 'en';
+}
+
+function normalizeSpellings(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\r\n?/g, '\n').slice(0, 4000);
+}
+
+function normalizeSpeechModel(value) {
+  return value === 'whisper-large-v3' || value === 'whisper-large-v3-turbo' ? value : 'whisper-large-v3';
+}
+
+function normalizeTextModel(value) {
+  if (typeof value !== 'string') return 'qwen/qwen3.8-27b';
+  const id = value.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._/-]{1,79}$/.test(id) ? id : 'qwen/qwen3.8-27b';
+}
+
 function loadSettings() {
   try {
     const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), 'utf8')) || {};
@@ -162,6 +194,13 @@ function loadSettings() {
         typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
       groqApiKey: normalizeGroqKey(parsed.groqApiKey),
       language: normalizeLanguage(parsed.language),
+      mode: normalizeMode(parsed.mode),
+      targetLanguage: normalizeTargetLanguage(parsed.targetLanguage),
+      hindiScript: typeof parsed.hindiScript === 'boolean' ? parsed.hindiScript : false,
+      spellings: normalizeSpellings(parsed.spellings),
+      speechModel: normalizeSpeechModel(parsed.speechModel),
+      textModel: normalizeTextModel(parsed.textModel),
+      chatModel: normalizeTextModel(parsed.chatModel),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -248,6 +287,13 @@ function rendererSettings() {
     autoUpdate: settings.autoUpdate,
     groqApiKey: settings.groqApiKey,
     language: settings.language,
+    mode: settings.mode,
+    targetLanguage: settings.targetLanguage,
+    hindiScript: settings.hindiScript,
+    spellings: settings.spellings,
+    speechModel: settings.speechModel,
+    textModel: settings.textModel,
+    chatModel: settings.chatModel,
     historyCount: history.length,
     shortcutLabel: getShortcutLabel(),
     platform: process.platform,
@@ -306,6 +352,55 @@ function setSettingPatch(patch) {
     const next = normalizeLanguage(patch.language);
     if (next !== settings.language) {
       settings.language = next;
+      changed = true;
+    }
+  }
+  if (patch.mode !== undefined) {
+    const next = normalizeMode(patch.mode);
+    if (next !== settings.mode) {
+      settings.mode = next;
+      changed = true;
+    }
+  }
+  if (patch.targetLanguage !== undefined) {
+    const next = normalizeTargetLanguage(patch.targetLanguage);
+    if (next !== settings.targetLanguage) {
+      settings.targetLanguage = next;
+      changed = true;
+    }
+  }
+  if (patch.hindiScript !== undefined) {
+    const next = Boolean(patch.hindiScript);
+    if (next !== settings.hindiScript) {
+      settings.hindiScript = next;
+      changed = true;
+    }
+  }
+  if (patch.spellings !== undefined) {
+    const next = normalizeSpellings(patch.spellings);
+    if (next !== settings.spellings) {
+      settings.spellings = next;
+      changed = true;
+    }
+  }
+  if (patch.speechModel !== undefined) {
+    const next = normalizeSpeechModel(patch.speechModel);
+    if (next !== settings.speechModel) {
+      settings.speechModel = next;
+      changed = true;
+    }
+  }
+  if (patch.textModel !== undefined) {
+    const next = normalizeTextModel(patch.textModel);
+    if (next !== settings.textModel) {
+      settings.textModel = next;
+      changed = true;
+    }
+  }
+  if (patch.chatModel !== undefined) {
+    const next = normalizeTextModel(patch.chatModel);
+    if (next !== settings.chatModel) {
+      settings.chatModel = next;
       changed = true;
     }
   }

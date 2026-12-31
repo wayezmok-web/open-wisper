@@ -7,6 +7,13 @@ declare global {
     autoUpdate: boolean;
     groqApiKey: string;
     language: string;
+    mode: string;
+    targetLanguage: string;
+    hindiScript: boolean;
+    spellings: string;
+    speechModel: string;
+    textModel: string;
+    chatModel: string;
     historyCount: number;
     shortcutLabel: string;
     platform: string;
@@ -36,6 +43,7 @@ declare global {
     mic: boolean;
     battery?: boolean;
     enabled?: boolean;
+    fieldWatch?: boolean;
   }
 
   interface NativeRecorderStartResult {
@@ -84,6 +92,13 @@ declare global {
       autoUpdate?: boolean;
       groqApiKey?: string;
       language?: string;
+      mode?: string;
+      targetLanguage?: string;
+      hindiScript?: boolean;
+      spellings?: string;
+      speechModel?: string;
+      textModel?: string;
+      chatModel?: string;
     }) => Promise<DesktopSettings | null>;
     onCommand: (callback: (command: string) => void) => () => void;
     onSettings: (callback: (settings: DesktopSettings) => void) => () => void;
@@ -113,6 +128,7 @@ declare global {
     cancelNativeRecording?: () => void;
     getNativeRecorderLevel?: () => number;
     turnOff?: () => void;
+    openFieldWatcherSettings?: () => void;
     quitApp?: () => void;
   }
 

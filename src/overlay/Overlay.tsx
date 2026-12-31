@@ -16,6 +16,7 @@ import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
 import { cleanGroqKey, transcribeWithGroq } from '../lib/groq';
 import { LANGUAGES, normalizeLanguage } from '../lib/languages';
+import { readLocalWisprPrefs, shapeTranscript } from '../lib/wispr';
 
 type UiPhase = Exclude<OverlayPhase, 'settings'>;
 type SettingsSection = 'main' | 'history';
@@ -510,12 +511,22 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
 
     const groqKey = cleanGroqKey(settings?.groqApiKey);
     const chosenLanguage = normalizeLanguage(settings?.language);
+    const localWispr = readLocalWisprPrefs();
+    const wispr = {
+      mode: settings?.mode ?? localWispr.mode,
+      targetLanguage: settings?.targetLanguage ?? localWispr.targetLanguage,
+      hindiScript: settings?.hindiScript ?? localWispr.hindiScript,
+      spellings: settings?.spellings ?? localWispr.spellings,
+      speechModel: settings?.speechModel ?? localWispr.speechModel,
+      textModel: settings?.textModel ?? localWispr.textModel,
+    };
 
     if (groqKey) {
       setBusyText('Transcribing with Groq…');
       try {
         const transcript = await transcribeWithGroq(groqKey, samples, {
           language: chosenLanguage || undefined,
+          model: wispr.speechModel,
           onStage: (stage) => {
             if (runId !== runIdRef.current) return;
             setBusyText(
@@ -597,8 +608,29 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       }
     }
 
-    const style = readPrefs().style;
-    const styled = applyStyle(cleaned, style) || cleaned;
+    const style = prefsAtStart.style;
+    let styled: string;
+    try {
+      setBusyText('Finishing the text…');
+      styled =
+        (await shapeTranscript(cleaned, {
+          mode: wispr.mode,
+          targetLanguage: wispr.targetLanguage,
+          hindiScript: wispr.hindiScript,
+          spellings: wispr.spellings,
+          groqKey,
+          textModel: wispr.textModel,
+          localStyle: style,
+        })) || applyStyle(cleaned, style) || cleaned;
+    } catch (shapeError) {
+      if (runId !== runIdRef.current) return;
+      showError(
+        'Could not finish the text',
+        shapeError instanceof Error ? shapeError.message : 'Please try again.',
+      );
+      return;
+    }
+    if (runId !== runIdRef.current) return;
 
     // Keep every dictation in the local clipboard history, even if it is declined.
     reviewOriginalRef.current = styled;

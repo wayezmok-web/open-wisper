@@ -1,6 +1,7 @@
 import { APP_VERSION, checkForUpdates } from './updates';
 import { cleanGroqKey } from './groq';
 import { normalizeLanguage } from './languages';
+import { normalizeWisprPrefs } from './wispr';
 
 /**
  * Native Android bridge objects are added by the app WebView and by the
@@ -27,6 +28,7 @@ interface AndroidNative {
   startBubble?: () => string;
   stopBubble?: () => string;
   openBubbleSettings?: () => void;
+  openFieldWatcherSettings?: () => boolean;
   requestBatteryExemption?: () => void;
   startNativeRecording?: () => string;
   stopNativeRecording?: () => string;
@@ -58,6 +60,7 @@ function parseSettings(raw: string | undefined): DesktopSettings {
     autoUpdate: true,
     groqApiKey: '',
     language: '',
+    ...normalizeWisprPrefs(null),
     historyCount: 0,
     shortcutLabel: '',
     platform: 'android',
@@ -79,6 +82,15 @@ function parseSettings(raw: string | undefined): DesktopSettings {
       autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : fallback.autoUpdate,
       groqApiKey: cleanGroqKey(parsed.groqApiKey),
       language: normalizeLanguage(parsed.language),
+      ...normalizeWisprPrefs({
+        mode: parsed.mode as 'write' | 'polish' | 'translate' | undefined,
+        targetLanguage: parsed.targetLanguage,
+        hindiScript: parsed.hindiScript,
+        spellings: parsed.spellings,
+        speechModel: parsed.speechModel,
+        textModel: parsed.textModel,
+        chatModel: parsed.chatModel,
+      }),
       historyCount: Number.isFinite(parsed.historyCount) ? Number(parsed.historyCount) : 0,
       version: APP_VERSION,
     };
@@ -135,6 +147,7 @@ function parseBubbleState(raw: string | undefined): BubbleState {
       mic: Boolean(parsed.mic),
       battery: Boolean(parsed.battery),
       enabled: Boolean(parsed.enabled),
+      fieldWatch: Boolean(parsed.fieldWatch),
     };
   } catch {
     return { overlay: false, running: false, mic: false, battery: true, enabled: false };
@@ -217,6 +230,11 @@ export function installAndroidBridge(): void {
     requestBatteryExemption: native.requestBatteryExemption
       ? () => {
           safeCall(() => native.requestBatteryExemption!());
+        }
+      : undefined,
+    openFieldWatcherSettings: native.openFieldWatcherSettings
+      ? () => {
+          safeCall(() => native.openFieldWatcherSettings!());
         }
       : undefined,
     startNativeRecording: native.startNativeRecording
