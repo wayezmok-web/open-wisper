@@ -135,6 +135,8 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window plus the microphone button. The floating bubble is desktop only.
 
+The APK has app version 1.2.0 and Android version code 2. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret.
+
 ## Permissions for auto-paste
 
 - Windows: no extra step. It uses PowerShell.
