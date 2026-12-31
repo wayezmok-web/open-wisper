@@ -1,1 +1,95 @@
-1.7.8
+{
+  "name": "open-wisper",
+  "private": true,
+  "version": "1.7.8",
+  "description": "Free, private voice dictation with a floating bubble on the desktop, plus browser and Android apps.",
+  "author": "OpenWisper contributors",
+  "license": "MIT",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "desktop:dev": "node electron/dev.cjs",
+    "desktop:icons": "node scripts/make-icons.cjs",
+    "desktop:start": "npm run build && electron .",
+    "desktop:pack": "npm run build && electron-builder --dir",
+    "desktop:dist": "npm run build && electron-builder",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && node scripts/build-apk.cjs",
+    "ios:sync": "npm run build && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource/instrument-serif": "^6.0.0",
+    "@huggingface/transformers": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "build": {
+    "appId": "app.openwisper.desktop",
+    "productName": "OpenWisper",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "electron/assets/icon.png",
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "OpenWisper uses the microphone to turn your speech into text on this device.",
+        "NSAppleEventsUsageDescription": "OpenWisper sends a paste shortcut to the app you are using so it can insert your dictated text.",
+        "NSAccessibilityUsageDescription": "OpenWisper needs Accessibility access to paste dictated text into the app you are using."
+      }
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "electron/assets/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "electron/assets/icon.png",
+      "category": "Utility",
+      "synopsis": "Free, private voice dictation with a floating desktop bubble",
+      "description": "OpenWisper turns speech into text on your device. On the desktop it floats a small microphone bubble over other apps, with a small window for settings and clipboard.",
+      "maintainer": "OpenWisper contributors <openwisper@users.noreply.github.com>"
+    },
+    "extraResources": [
+      {
+        "from": "scripts/atspi-context.py",
+        "to": "scripts/atspi-context.py"
+      }
+    ]
+  },
+  "homepage": "https://github.com/wayezmok-web/open-wisper"
+}
