@@ -78,8 +78,8 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Windows: `.exe` installer
 - macOS: `.dmg` and `.zip`
 - Linux: `.AppImage` and `.deb`
-- Android: `OpenWisper for Android.apk` (also `OpenWisper.apk`)
-- iPhone and iPad: `OpenWisper for Apple.ipa`
+- Android: `OpenWisper.for.Android.apk` (also `OpenWisper.apk`). The file name uses dots because GitHub replaces spaces in asset names.
+- iPhone and iPad: `OpenWisper.for.Apple.ipa`
 
 The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.0_amd64.deb`.
 
@@ -179,7 +179,7 @@ Or build an APK for Android 8 or newer with Node.js 24, JDK 21 and Android SDK 3
 npm run android:apk
 ```
 
-The APK is written to `release/OpenWisper.apk` and `release/OpenWisper for Android.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
+The APK is written to `release/OpenWisper.apk` and `release/OpenWisper for Android.apk`. The release page shows the second copy as `OpenWisper.for.Android.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
 The APK has app version 1.7.0 and Android version code 8. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
@@ -191,7 +191,7 @@ The `ios/` folder holds the Capacitor iOS project. Build the web files and sync 
 npm run ios:sync
 ```
 
-Then open `ios/App/App.xcodeproj` in Xcode on a Mac. Set your team for signing and run on an iPhone or iPad. The release workflow builds an unsigned `.ipa` named `OpenWisper for Apple.ipa` on a macOS runner and adds it to the release.
+Then open `ios/App/App.xcodeproj` in Xcode on a Mac. Set your team for signing and run on an iPhone or iPad. The release workflow builds an unsigned `.ipa` on a macOS runner and adds it to the release as `OpenWisper.for.Apple.ipa`.
 
 ## Permissions for auto-paste
 
