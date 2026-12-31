@@ -47,9 +47,15 @@ const ROOT_PAD = 8;
 const WINDOW_SIZES = Object.freeze({
   bar: { width: 376, height: 88 },
   review: { width: 392, height: 216 },
-  settings: { width: 372, height: 360 },
+  settings: { width: 372, height: 404 },
 });
-const DEFAULT_SETTINGS = Object.freeze({ bubbleSize: 52, bubbleOpacity: 0.92, autoUpdate: true, groqApiKey: '' });
+const DEFAULT_SETTINGS = Object.freeze({
+  bubbleSize: 52,
+  bubbleOpacity: 0.92,
+  autoUpdate: true,
+  groqApiKey: '',
+  language: '',
+});
 const MIN_BUBBLE_SIZE = 44;
 const MAX_BUBBLE_SIZE = 72;
 const MIN_OPACITY = 0.4;
@@ -140,6 +146,12 @@ function normalizeGroqKey(value) {
   return key.replace(/[^\x21-\x7e]/g, '').slice(0, 300);
 }
 
+function normalizeLanguage(value) {
+  if (typeof value !== 'string') return '';
+  const code = value.trim().toLowerCase();
+  return /^[a-z]{2,3}$/.test(code) ? code : '';
+}
+
 function loadSettings() {
   try {
     const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), 'utf8')) || {};
@@ -149,6 +161,7 @@ function loadSettings() {
       autoUpdate:
         typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
       groqApiKey: normalizeGroqKey(parsed.groqApiKey),
+      language: normalizeLanguage(parsed.language),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -234,6 +247,7 @@ function rendererSettings() {
     bubbleOpacity: settings.bubbleOpacity,
     autoUpdate: settings.autoUpdate,
     groqApiKey: settings.groqApiKey,
+    language: settings.language,
     historyCount: history.length,
     shortcutLabel: getShortcutLabel(),
     platform: process.platform,
@@ -285,6 +299,13 @@ function setSettingPatch(patch) {
     const next = normalizeGroqKey(patch.groqApiKey);
     if (next !== settings.groqApiKey) {
       settings.groqApiKey = next;
+      changed = true;
+    }
+  }
+  if (patch.language !== undefined) {
+    const next = normalizeLanguage(patch.language);
+    if (next !== settings.language) {
+      settings.language = next;
       changed = true;
     }
   }
@@ -858,7 +879,18 @@ async function insertIntoActiveApp(rawText) {
   }
 
   const target = capturedTarget;
-  if (!target || !target.windowId) {
+  const hasTarget = Boolean(target && target.windowId);
+  if (hasTarget) {
+    const focus = await focusTarget(target, process.platform);
+    if (!focus.ok) {
+      return {
+        ok: false,
+        inserted: false,
+        copied: true,
+        message: `The original window is no longer available. The text is copied — press ${getPasteLabel()} to paste it.`,
+      };
+    }
+  } else if (process.platform !== 'win32' && process.platform !== 'darwin') {
     return {
       ok: false,
       inserted: false,
@@ -867,18 +899,10 @@ async function insertIntoActiveApp(rawText) {
     };
   }
 
-  const focus = await focusTarget(target, process.platform);
-  if (!focus.ok) {
-    return {
-      ok: false,
-      inserted: false,
-      copied: true,
-      message: `The original window is no longer available. The text is copied — press ${getPasteLabel()} to paste it.`,
-    };
-  }
-
   // Give the window manager a moment to finish restoring the target window.
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  // On Windows and macOS the bubble never takes focus, so the open text app
+  // still has focus and receives the paste directly.
+  if (hasTarget) await new Promise((resolve) => setTimeout(resolve, 120));
 
   const pasteResult = await pasteIntoActiveApp(process.platform);
   if (!pasteResult.ok) {

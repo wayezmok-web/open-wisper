@@ -15,6 +15,7 @@ import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
 import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
 import { cleanGroqKey, transcribeWithGroq } from '../lib/groq';
+import { LANGUAGES, normalizeLanguage } from '../lib/languages';
 
 type UiPhase = Exclude<OverlayPhase, 'settings'>;
 type SettingsSection = 'main' | 'history';
@@ -144,6 +145,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const time = formatTimer(elapsedMs);
   const bubbleSize = settings?.bubbleSize ?? 52;
   const bubbleOpacity = settings?.bubbleOpacity ?? 0.92;
+  const language = normalizeLanguage(settings?.language);
   const sentPhase: OverlayPhase = settingsSection ? 'settings' : phase;
   const view: 'bubble' | 'bar' | 'review' | 'settings' = settingsSection
     ? 'settings'
@@ -507,11 +509,13 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     let lastError = '';
 
     const groqKey = cleanGroqKey(settings?.groqApiKey);
+    const chosenLanguage = normalizeLanguage(settings?.language);
 
     if (groqKey) {
       setBusyText('Transcribing with Groq…');
       try {
         const transcript = await transcribeWithGroq(groqKey, samples, {
+          language: chosenLanguage || undefined,
           onStage: (stage) => {
             if (runId !== runIdRef.current) return;
             setBusyText(
@@ -537,7 +541,13 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     } else {
       setBusyText('Transcribing…');
       const client = getClient();
-      const order: ModelId[] = prefsAtStart.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
+      // Quick is English only. Other languages use the small multilingual model.
+      const order: ModelId[] =
+        chosenLanguage && chosenLanguage !== 'en'
+          ? ['global']
+          : prefsAtStart.modelId === 'quick'
+            ? ['quick', 'global']
+            : ['global', 'quick'];
 
       // Try the chosen model first. If it returns nothing (or fails), try the other
       // small model once before reporting that no speech was found.
@@ -546,7 +556,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
         const model = MODELS[order[index]];
         setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
         try {
-          const transcript = await client.transcribe(samples, model.repo, model.language, {
+          const transcript = await client.transcribe(samples, model.repo, chosenLanguage || model.language, {
             onStage: (stage) => {
               if (runId !== runIdRef.current) return;
               if (stage === 'download') {
@@ -753,7 +763,12 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setCopiedId(null);
   }
 
-  function updateSetting(patch: { bubbleSize?: number; bubbleOpacity?: number; autoUpdate?: boolean }): void {
+  function updateSetting(patch: {
+    bubbleSize?: number;
+    bubbleOpacity?: number;
+    autoUpdate?: boolean;
+    language?: string;
+  }): void {
     setSettings((previous) => (previous ? { ...previous, ...patch } : previous));
     void api.setSettings(patch).then((next) => {
       if (next) setSettings(next);
@@ -1004,6 +1019,22 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   onChange={(event) => updateSetting({ bubbleOpacity: Number(event.target.value) / 100 })}
                   aria-label="Bubble opacity"
                 />
+              </label>
+
+              <label className="setting setting-select-row">
+                <span>Language</span>
+                <select
+                  className="setting-select"
+                  value={language}
+                  onChange={(event) => updateSetting({ language: event.target.value })}
+                  aria-label="Speech language"
+                >
+                  {LANGUAGES.map((item) => (
+                    <option key={item.code || 'auto'} value={item.code}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
               </label>
 
               <label className="setting toggle-row">

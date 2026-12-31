@@ -16,6 +16,7 @@ final class OverlayStore {
     private static final String KEY_BUBBLE_OPACITY = "bubble_opacity";
     private static final String KEY_AUTO_UPDATE = "auto_update";
     private static final String KEY_GROQ_KEY = "groq_api_key";
+    private static final String KEY_LANGUAGE = "language";
     private static final String KEY_BUBBLE_X = "bubble_x";
     private static final String KEY_BUBBLE_Y = "bubble_y";
     private static final String KEY_BUBBLE_ENABLED = "bubble_enabled";
@@ -49,6 +50,11 @@ final class OverlayStore {
         return prefs(context).getString(KEY_GROQ_KEY, "");
     }
 
+    static String language(Context context) {
+        String value = prefs(context).getString(KEY_LANGUAGE, "");
+        return value != null && value.matches("[a-z]{2,3}") ? value : "";
+    }
+
     static JSONObject settingsJson(Context context) {
         JSONObject out = new JSONObject();
         try {
@@ -56,6 +62,7 @@ final class OverlayStore {
             out.put("bubbleOpacity", (double) bubbleOpacity(context));
             out.put("autoUpdate", autoUpdate(context));
             out.put("groqApiKey", groqApiKey(context));
+            out.put("language", language(context));
             out.put("historyCount", history(context).length());
         } catch (JSONException ignored) {
             // These keys cannot fail.
@@ -85,6 +92,11 @@ final class OverlayStore {
                     String key = patch.optString("groqApiKey", "").trim();
                     if (key.length() > 300) key = key.substring(0, 300);
                     editor.putString(KEY_GROQ_KEY, key);
+                }
+                if (patch.has("language")) {
+                    String lang = patch.optString("language", "").trim().toLowerCase();
+                    if (!lang.matches("[a-z]{2,3}")) lang = "";
+                    editor.putString(KEY_LANGUAGE, lang);
                 }
                 editor.apply();
             } catch (JSONException ignored) {

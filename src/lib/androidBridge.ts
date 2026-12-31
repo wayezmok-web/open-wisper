@@ -1,5 +1,6 @@
 import { APP_VERSION, checkForUpdates } from './updates';
 import { cleanGroqKey } from './groq';
+import { normalizeLanguage } from './languages';
 
 /**
  * Native Android bridge objects are added by the app WebView and by the
@@ -56,6 +57,7 @@ function parseSettings(raw: string | undefined): DesktopSettings {
     bubbleOpacity: 0.92,
     autoUpdate: true,
     groqApiKey: '',
+    language: '',
     historyCount: 0,
     shortcutLabel: '',
     platform: 'android',
@@ -76,6 +78,7 @@ function parseSettings(raw: string | undefined): DesktopSettings {
         : fallback.bubbleOpacity,
       autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : fallback.autoUpdate,
       groqApiKey: cleanGroqKey(parsed.groqApiKey),
+      language: normalizeLanguage(parsed.language),
       historyCount: Number.isFinite(parsed.historyCount) ? Number(parsed.historyCount) : 0,
       version: APP_VERSION,
     };

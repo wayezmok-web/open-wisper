@@ -1,7 +1,7 @@
 {
   "name": "open-wisper",
   "private": true,
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Free, private voice dictation with a floating bubble on the desktop, plus browser and Android apps.",
   "author": "OpenWisper contributors",
   "license": "MIT",
@@ -17,11 +17,13 @@
     "desktop:pack": "npm run build && electron-builder --dir",
     "desktop:dist": "npm run build && electron-builder",
     "android:sync": "npm run build && cap sync android",
-    "android:apk": "npm run android:sync && node scripts/build-apk.cjs"
+    "android:apk": "npm run android:sync && node scripts/build-apk.cjs",
+    "ios:sync": "npm run build && cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
     "@fontsource-variable/manrope": "^6.0.0",
     "@fontsource/instrument-serif": "^6.0.0",
     "@huggingface/transformers": "^4.4.0",

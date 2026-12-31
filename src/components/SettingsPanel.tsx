@@ -9,6 +9,7 @@ import {
   verifyGroqKey,
   writeLocalGroqKey,
 } from '../lib/groq';
+import { LANGUAGES, normalizeLanguage, readLocalLanguage, writeLocalLanguage } from '../lib/languages';
 
 const AUTO_KEY = 'openwisper.autoUpdate.v1';
 
@@ -43,6 +44,8 @@ export function SettingsPanel() {
   const [keyDraft, setKeyDraft] = useState<string | null>(null);
   const [keyStatus, setKeyStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [keySaving, setKeySaving] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [browserLanguage, setBrowserLanguage] = useState<string>(readLocalLanguage);
   const copyTimerRef = useRef<number | null>(null);
   const historyCountRef = useRef(-1);
   const autoCheckedRef = useRef(false);
@@ -65,6 +68,23 @@ export function SettingsPanel() {
   const usingSettingsApi = Boolean(api?.getSettings);
   const savedKey = cleanGroqKey(usingSettingsApi ? desktop?.groqApiKey ?? '' : browserKey);
   const keyInput = keyDraft ?? savedKey;
+  const language = normalizeLanguage(usingSettingsApi ? desktop?.language : browserLanguage);
+
+  async function changeLanguage(code: string): Promise<void> {
+    const clean = normalizeLanguage(code);
+    if (usingSettingsApi && api?.setSettings) {
+      setDesktop((previous) => (previous ? { ...previous, language: clean } : previous));
+      try {
+        const next = await api.setSettings({ language: clean });
+        if (next) applySettings(next);
+      } catch {
+        // The next settings event will correct the value.
+      }
+      return;
+    }
+    writeLocalLanguage(clean);
+    setBrowserLanguage(clean);
+  }
 
   async function saveKey(): Promise<void> {
     const cleaned = cleanGroqKey(keyDraft ?? savedKey);
@@ -268,6 +288,7 @@ export function SettingsPanel() {
   }
 
   return (
+    <>
     <section className="app-panel" aria-label="Settings and clipboard">
       <div className="app-settings">
         <div className="settings-head">
@@ -307,6 +328,9 @@ export function SettingsPanel() {
                 Remove key
               </button>
             )}
+            <button type="button" className="btn" onClick={() => setAccountOpen(true)}>
+              Make a free account
+            </button>
             <button type="button" className="settings-link" onClick={openKeyPage}>
               Get a free key
             </button>
@@ -319,6 +343,27 @@ export function SettingsPanel() {
                 : 'Add a free Groq key to use Groq speech like Wispr. Without a key, speech uses the local small model on this device.'}
           </p>
         </div>
+
+        <label className="settings-field">
+          <span className="settings-row">
+            <span>Language</span>
+            <span className="settings-value">
+              {LANGUAGES.find((item) => item.code === language)?.label ?? 'Auto detect'}
+            </span>
+          </span>
+          <select
+            className="settings-select"
+            value={language}
+            onChange={(event) => void changeLanguage(event.target.value)}
+            aria-label="Speech language"
+          >
+            {LANGUAGES.map((item) => (
+              <option key={item.code || 'auto'} value={item.code}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
 
         {bubbleState && (
           <div className="settings-bubble">
@@ -494,5 +539,83 @@ export function SettingsPanel() {
         </div>
       </div>
     </section>
+
+    {accountOpen && (
+      <div className="account-screen" role="dialog" aria-modal="true" aria-label="Make a Groq account">
+        <div className="account-card">
+          <header className="account-head">
+            <button type="button" className="settings-link" onClick={() => setAccountOpen(false)}>
+              Back
+            </button>
+            <span className="app-section-title">Make a Groq account</span>
+            <span />
+          </header>
+          <ol className="account-steps">
+            <li>
+              <strong>1. Open the Groq console</strong>
+              <p>Press the button below. Groq opens in your browser.</p>
+            </li>
+            <li>
+              <strong>2. Make a free account</strong>
+              <p>Sign in with Google, GitHub or email. Then open API Keys and press Create API Key.</p>
+            </li>
+            <li>
+              <strong>3. Copy the key</strong>
+              <p>Press Copy. The key starts with gsk_ and shows only once.</p>
+            </li>
+            <li>
+              <strong>4. Paste it here</strong>
+              <p>Paste the key in the field below and press Save key.</p>
+            </li>
+          </ol>
+          <button type="button" className="btn btn-primary account-open" onClick={openKeyPage}>
+            <Icon name="arrow-right" size={15} />
+            Open Groq console
+          </button>
+          <label className="settings-field">
+            <span>Groq API key</span>
+            <input
+              type="password"
+              className="settings-key-input"
+              value={keyDraft ?? savedKey}
+              onChange={(event) => {
+                setKeyDraft(event.target.value);
+                setKeyStatus(null);
+              }}
+              placeholder="Paste your Groq API key (gsk_...)"
+              aria-label="Paste Groq API key"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <div className="settings-key-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void saveKey()}
+              disabled={keySaving}
+            >
+              {keySaving ? 'Checking…' : 'Save key'}
+            </button>
+            {savedKey && (
+              <button type="button" className="btn" onClick={() => void removeKey()} disabled={keySaving}>
+                Remove key
+              </button>
+            )}
+            <button type="button" className="settings-link" onClick={() => setAccountOpen(false)}>
+              Back to settings
+            </button>
+          </div>
+          <p className={`settings-note${keyStatus && !keyStatus.ok ? ' is-error' : ''}`}>
+            {keyStatus
+              ? keyStatus.message
+              : savedKey
+                ? 'A key is saved. Paste a new key to replace it.'
+                : 'Your key stays on this device. OpenWisper sends it only to Groq.'}
+          </p>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

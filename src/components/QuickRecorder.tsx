@@ -14,6 +14,7 @@ import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
 import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
 import { cleanGroqKey, readLocalGroqKey, transcribeWithGroq } from '../lib/groq';
+import { normalizeLanguage, readLocalLanguage } from '../lib/languages';
 import { addHistory } from '../lib/history';
 
 type Phase = 'idle' | 'prompt' | 'requesting' | 'recording' | 'processing' | 'review' | 'error';
@@ -155,16 +156,19 @@ export function QuickRecorder() {
     setBothPhase('idle');
   }
 
-  async function readGroqKey(): Promise<string> {
+  async function readSpeechConfig(): Promise<{ key: string; language: string }> {
     if (api?.getSettings) {
       try {
         const current = await api.getSettings();
-        return cleanGroqKey(current?.groqApiKey);
+        return {
+          key: cleanGroqKey(current?.groqApiKey),
+          language: normalizeLanguage(current?.language),
+        };
       } catch {
-        return '';
+        return { key: '', language: '' };
       }
     }
-    return readLocalGroqKey();
+    return { key: readLocalGroqKey(), language: readLocalLanguage() };
   }
 
   async function transcribeSamples(runId: number, samples: Float32Array): Promise<void> {
@@ -172,13 +176,16 @@ export function QuickRecorder() {
     let cleaned = '';
     let lastError = '';
 
-    const groqKey = await readGroqKey();
+    const speechConfig = await readSpeechConfig();
+    const groqKey = speechConfig.key;
+    const language = speechConfig.language;
     if (runId !== runIdRef.current) return;
 
     if (groqKey) {
       setBusyText('Transcribing with Groq…');
       try {
         const transcript = await transcribeWithGroq(groqKey, samples, {
+          language: language || undefined,
           onStage: (stage) => {
             if (runId !== runIdRef.current) return;
             setBusyText(
@@ -198,7 +205,13 @@ export function QuickRecorder() {
         return;
       }
     } else {
-      const order: ModelId[] = prefs.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
+      // Quick is English only. Other languages use the small multilingual model.
+      const order: ModelId[] =
+        language && language !== 'en'
+          ? ['global']
+          : prefs.modelId === 'quick'
+            ? ['quick', 'global']
+            : ['global', 'quick'];
       if (!clientRef.current) clientRef.current = new WhisperClient();
       const client = clientRef.current;
 
@@ -209,7 +222,7 @@ export function QuickRecorder() {
         const model = MODELS[order[index]];
         setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
         try {
-          const transcript = await client.transcribe(samples, model.repo, model.language, {
+          const transcript = await client.transcribe(samples, model.repo, language || model.language, {
             onStage: (stage) => {
               if (runId !== runIdRef.current) return;
               if (stage === 'download') {

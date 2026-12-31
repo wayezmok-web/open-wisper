@@ -6,6 +6,7 @@ declare global {
     bubbleOpacity: number;
     autoUpdate: boolean;
     groqApiKey: string;
+    language: string;
     historyCount: number;
     shortcutLabel: string;
     platform: string;
@@ -82,6 +83,7 @@ declare global {
       bubbleOpacity?: number;
       autoUpdate?: boolean;
       groqApiKey?: string;
+      language?: string;
     }) => Promise<DesktopSettings | null>;
     onCommand: (callback: (command: string) => void) => () => void;
     onSettings: (callback: (settings: DesktopSettings) => void) => () => void;

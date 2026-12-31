@@ -2188,6 +2188,83 @@ h1 {
   gap: 10px;
 }
 
+.settings-select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.settings-select:focus {
+  border-color: var(--accent-strong);
+  outline: none;
+}
+
+/* Groq account screen */
+.account-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(28, 28, 24, 0.45);
+  animation: fadeIn 0.18s ease both;
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(430px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: 0 28px 60px -28px rgba(28, 28, 24, 0.7);
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.account-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.account-steps strong {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.account-steps p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.account-open {
+  align-self: stretch;
+}
+
 .settings-update {
   display: flex;
   align-items: center;

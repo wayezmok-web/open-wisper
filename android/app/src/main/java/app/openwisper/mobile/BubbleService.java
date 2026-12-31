@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
@@ -18,6 +19,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -48,7 +51,7 @@ public class BubbleService extends Service {
     private static final int REVIEW_WIDTH_DP = 392;
     private static final int REVIEW_HEIGHT_DP = 216;
     private static final int SETTINGS_WIDTH_DP = 372;
-    private static final int SETTINGS_HEIGHT_DP = 360;
+    private static final int SETTINGS_HEIGHT_DP = 404;
 
     private static volatile boolean running = false;
     private static volatile BubbleService instance = null;
@@ -63,6 +66,7 @@ public class BubbleService extends Service {
     private int bubbleLeftDp = -1;
     private int bubbleTopDp = -1;
     private int bubbleSizeDp = 52;
+    private float outlineRadiusPx = 0f;
     private float density = 1f;
     private int screenWidthDp = 360;
     private int screenHeightDp = 640;
@@ -200,6 +204,23 @@ public class BubbleService extends Service {
 
         WebView view = new WebView(this);
         view.setBackgroundColor(Color.TRANSPARENT);
+        // A software layer keeps the WebView transparent. Some phones paint a
+        // black box behind a hardware WebView inside an overlay window.
+        view.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        // Clip the whole window to its rounded shape so no square can show.
+        view.setClipToOutline(true);
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                int width = v.getWidth();
+                int height = v.getHeight();
+                if (width <= 0 || height <= 0) {
+                    outline.setEmpty();
+                    return;
+                }
+                outline.setRoundRect(0, 0, width, height, outlineRadiusPx);
+            }
+        });
         view.setVerticalScrollBarEnabled(false);
         view.setHorizontalScrollBarEnabled(false);
         view.getSettings().setJavaScriptEnabled(true);
@@ -248,9 +269,10 @@ public class BubbleService extends Service {
         BubbleBridge bridge = new BubbleBridge();
         view.addJavascriptInterface(bridge, "localflowAndroid");
 
+        outlineRadiusPx = dpToPx(bubbleSizeDp) * 0.28f;
         params = new WindowManager.LayoutParams(
-            dpToPx(bubbleSizeDp + 16),
-            dpToPx(bubbleSizeDp + 16),
+            dpToPx(bubbleSizeDp),
+            dpToPx(bubbleSizeDp),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -350,17 +372,17 @@ public class BubbleService extends Service {
     }
 
     private int defaultBubbleLeft() {
-        int size = bubbleSizeDp + 16;
+        int size = bubbleSizeDp;
         return Math.max(0, screenWidthDp - size - 8);
     }
 
     private int defaultBubbleTop() {
-        int size = bubbleSizeDp + 16;
+        int size = bubbleSizeDp;
         return Math.max(0, screenHeightDp - size - 96);
     }
 
     private void clampBubblePosition() {
-        int size = bubbleSizeDp + 16;
+        int size = bubbleSizeDp;
         int maxX = Math.max(0, screenWidthDp - size);
         int maxY = Math.max(0, screenHeightDp - size);
         bubbleLeftDp = Math.max(0, Math.min(maxX, bubbleLeftDp));
@@ -383,11 +405,12 @@ public class BubbleService extends Service {
         if ("bubble".equals(target)) {
             bubbleSizeDp = OverlayStore.bubbleSize(this);
             clampBubblePosition();
-            widthDp = bubbleSizeDp + 16;
-            heightDp = bubbleSizeDp + 16;
+            widthDp = bubbleSizeDp;
+            heightDp = bubbleSizeDp;
             focusable = false;
             xDp = bubbleLeftDp;
             yDp = bubbleTopDp;
+            outlineRadiusPx = dpToPx(bubbleSizeDp) * 0.28f;
         } else {
             int targetWidth;
             int targetHeight;
@@ -405,7 +428,8 @@ public class BubbleService extends Service {
             heightDp = Math.min(targetHeight, Math.max(88, screenHeightDp - 16));
             focusable = !"bar".equals(target);
             // Keep the top-right corner of the panel at the bubble's top-right corner.
-            int bubbleWindow = bubbleSizeDp + 16;
+            int bubbleWindow = bubbleSizeDp;
+            outlineRadiusPx = dpToPx(22);
             xDp = bubbleLeftDp + bubbleWindow - widthDp;
             yDp = bubbleTopDp;
             xDp = Math.max(8, Math.min(screenWidthDp - widthDp - 8, xDp));
@@ -428,6 +452,7 @@ public class BubbleService extends Service {
         }
         try {
             windowManager.updateViewLayout(webView, params);
+            webView.invalidateOutline();
         } catch (Exception ignored) {
             // The view may be gone.
         }
