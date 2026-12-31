@@ -331,7 +331,7 @@ export function QuickRecorder() {
     setBothPhase('requesting');
 
     if (hasNativeRecorder()) {
-      const { recording, reason } = startNativePcmRecording();
+      const { recording, reason } = await startNativePcmRecording();
       if (!recording) {
         if (reason === 'permission') {
           try {
@@ -415,7 +415,7 @@ export function QuickRecorder() {
     }
   }
 
-  function stopRecording(): void {
+  async function stopRecording(): Promise<void> {
     if (getPhase() !== 'recording') return;
     stopTimer();
     setBusyText('Transcribing…');
@@ -433,7 +433,7 @@ export function QuickRecorder() {
     const runId = runIdRef.current;
     let samples: Float32Array;
     try {
-      samples = recording.stop();
+      samples = await recording.stop();
     } catch {
       fail('The recording could not be finished.');
       return;
@@ -490,7 +490,7 @@ export function QuickRecorder() {
     } else if (current === 'prompt') {
       setBothPhase('idle');
     } else if (current === 'recording') {
-      stopRecording();
+      void stopRecording();
     }
   }
 

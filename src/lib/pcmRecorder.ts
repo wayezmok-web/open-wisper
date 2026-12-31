@@ -8,7 +8,7 @@ export interface PcmRecording {
   /** Current microphone level (0 to 1) when there is no analyser. */
   getLevel?: () => number;
   /** Stop capture and return mono 16 kHz samples. Also stops the stream tracks. */
-  stop: () => Float32Array;
+  stop: () => Float32Array | Promise<Float32Array>;
   /** Stop capture and drop the audio. Also stops the stream tracks. */
   cancel: () => void;
 }
@@ -172,14 +172,17 @@ function decodePcmBase64(base64: string, sampleRate: number): Float32Array {
  * capture, which can give silence on some phones. Returns the reason when it
  * cannot start ("permission" or "unavailable").
  */
-export function startNativePcmRecording(): { recording: PcmRecording | null; reason: string } {
+export async function startNativePcmRecording(): Promise<{
+  recording: PcmRecording | null;
+  reason: string;
+}> {
   const api = androidApi();
   if (!api?.startNativeRecording || !api.stopNativeRecording) {
     return { recording: null, reason: 'unavailable' };
   }
   let started: NativeRecorderStartResult | undefined;
   try {
-    started = api.startNativeRecording();
+    started = await api.startNativeRecording();
   } catch {
     started = undefined;
   }
@@ -197,12 +200,12 @@ export function startNativePcmRecording(): { recording: PcmRecording | null; rea
         return 0;
       }
     },
-    stop: () => {
+    stop: async () => {
       if (finished) return new Float32Array(0);
       finished = true;
       let result: NativeRecorderStopResult | undefined;
       try {
-        result = api.stopNativeRecording?.();
+        result = await api.stopNativeRecording?.();
       } catch {
         result = undefined;
       }

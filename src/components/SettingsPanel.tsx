@@ -729,7 +729,7 @@ export function SettingsPanel() {
           </div>
         )}
 
-        {desktop && (
+        {desktop && api?.platform !== 'ios' && (
           <>
             <label className="settings-field">
               <span className="settings-row">

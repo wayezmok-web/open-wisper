@@ -85,9 +85,9 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Android: `OpenWisper-for-Android.apk` (one file for Android)
 - iPhone and iPad: `OpenWisper-for-Apple.ipa`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.6_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.7_amd64.deb`.
 
-The Apple `.ipa` is not signed. iPhone and iPad do not install an unsigned app by themselves. To run it, sign it with your Apple ID through Xcode, AltStore or Sideloadly. The iOS app has the settings, microphone and clipboard screen. Apple does not allow a floating bubble over other apps, so the floating bubble is only on the desktop and Android.
+The Apple `.ipa` is not signed. iPhone and iPad do not install an unsigned app by themselves. To run it, sign it with your Apple ID through Xcode, AltStore or Sideloadly. The iOS app has the same settings, dictation modes, languages, Groq key, AI chat and clipboard screen as the Android app window. Apple does not allow an app to draw over other apps or type into them, so the floating bubble and its text field typing are only on the desktop and Android.
 
 ## Linux requirements
 
@@ -197,11 +197,11 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper-for-Android.apk`. This is the only Android file on the release page. The Android app has the settings, AI chat and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap **Turn on text field detection** to make the bubble follow the open text field, hide when the field closes, and type dictation into the field. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.7.6 and Android version code 14. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.7.7 and Android version code 15. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ### iPhone and iPad app
 
-The `ios/` folder holds the Capacitor iOS project. Build the web files and sync them with:
+The `ios/` folder holds the Capacitor iOS project. The iPhone and iPad app has the same changes as the Android app, except the floating bubble and text field typing, which Apple does not allow. It records with its own microphone recorder (16 kHz mono PCM), trims silence and evens the level like the Android app, copies text with the iOS clipboard, and saves settings and clipboard history on the device. Build the web files and sync them with:
 
 ```bash
 npm run ios:sync
@@ -227,7 +227,7 @@ Then open `ios/App/App.xcodeproj` in Xcode on a Mac. Set your team for signing a
 - Some Android phones stop overlay bubbles when you close an app. OpenWisper asks for background use. Allow background use and battery use without limits in your phone settings to keep the bubble on.
 - The Android bubble downloads the local speech model once for itself (about 27 MB) when no Groq key is saved.
 - Groq speech needs internet and a Groq API key. When a key is saved, Groq receives the audio for transcription. Groq has a free daily limit. Polish and translate with Groq, live model refresh and AI chat also need the key and internet.
-- Text field detection on Android needs the Accessibility service turned on for OpenWisper. Without it, the bubble stays visible over all apps. Some apps do not report their text fields to Accessibility; in those apps the bubble may stay hidden until the keyboard opens.
+- Text field detection on Android needs the Accessibility service turned on for OpenWisper. Without it, the bubble stays hidden. Some apps do not report their text fields to Accessibility; in those apps the bubble stays hidden.
 - Parts of the modes, settings and prompts are adapted from Wispr (Apache-2.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Wispr keyboard, its encrypted audio history retry and its payment-app auto-pause were not copied.
 
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for what was tested and what was not.

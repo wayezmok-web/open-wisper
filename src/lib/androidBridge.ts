@@ -9,6 +9,25 @@ import { normalizeWisprPrefs } from './wispr';
  * JSON strings or simple values. This file turns them into the same
  * window.localflowDesktop shape that the React code already uses on desktop.
  */
+interface IosNative {
+  getSettings: () => Promise<Record<string, unknown>>;
+  setSettings: (options: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  getHistory: () => Promise<{ items?: unknown[] }>;
+  addHistory: (options: { text: string }) => Promise<Record<string, unknown>>;
+  updateHistory: (options: { id: string; text: string }) => Promise<{ ok?: boolean }>;
+  clearHistory: () => Promise<{ ok?: boolean }>;
+  copyText: (options: { text: string }) => Promise<{ ok?: boolean }>;
+  openUrl: (options: { url: string }) => Promise<{ ok?: boolean }>;
+  requestMicPermission: () => Promise<{ ok?: boolean }>;
+  startNativeRecording: () => Promise<{ ok?: boolean; reason?: string }>;
+  stopNativeRecording: () => Promise<Record<string, unknown>>;
+  cancelNativeRecording: () => Promise<unknown> | void;
+  addListener?: (
+    event: string,
+    callback: (data: Record<string, unknown>) => void,
+  ) => Promise<{ remove: () => void }>;
+}
+
 interface AndroidNative {
   getSettings: () => string;
   setSettings: (patchJson: string) => string;
@@ -42,6 +61,11 @@ interface AndroidNative {
 declare global {
   interface Window {
     localflowAndroid?: AndroidNative;
+    Capacitor?: {
+      getPlatform?: () => string;
+      isNativePlatform?: () => boolean;
+      Plugins?: { OpenWisperNative?: IosNative };
+    };
   }
 }
 
@@ -55,7 +79,7 @@ function safeCall<T>(callback: () => T): T | undefined {
   }
 }
 
-function parseSettings(raw: string | undefined): DesktopSettings {
+function parseSettings(raw: string | undefined, platform = 'android'): DesktopSettings {
   const fallback: DesktopSettings = {
     bubbleSize: 52,
     bubbleOpacity: 0.92,
@@ -65,7 +89,7 @@ function parseSettings(raw: string | undefined): DesktopSettings {
     ...normalizeWisprPrefs(null),
     historyCount: 0,
     shortcutLabel: '',
-    platform: 'android',
+    platform,
     contextAware: false,
     version: APP_VERSION,
     updateAvailable: false,
@@ -300,6 +324,194 @@ export function installAndroidBridge(): void {
           safeCall(() => native.turnOff!());
         }
       : undefined,
+  };
+
+  window.localflowDesktop = api;
+}
+
+/** Install the iPhone and iPad bridge backed by the Capacitor native plugin. */
+export function installIosBridge(): void {
+  if (typeof window === 'undefined' || window.localflowDesktop) return;
+  const capacitor = window.Capacitor;
+  const native = capacitor?.Plugins?.OpenWisperNative;
+  if (!native || typeof native.getSettings !== 'function') return;
+  const platform = capacitor?.getPlatform?.() || 'ios';
+
+  let nativeLevel = 0;
+  try {
+    const listener = native.addListener?.('recorderLevel', (data) => {
+      nativeLevel = Number(data?.level) || 0;
+    });
+    if (listener) void listener.catch(() => undefined);
+  } catch {
+    // The live level stays zero.
+  }
+
+  const api: OpenWisperDesktopApi = {
+    isDesktop: false,
+    platform,
+    getSettings: async () => {
+      try {
+        return parseSettings(JSON.stringify(await native.getSettings()), platform);
+      } catch {
+        return parseSettings(undefined, platform);
+      }
+    },
+    setSettings: async (patch) => {
+      try {
+        return parseSettings(JSON.stringify(await native.setSettings({ ...patch })), platform);
+      } catch {
+        return null;
+      }
+    },
+    onCommand: () => () => undefined,
+    onSettings: (callback) => {
+      let active = true;
+      let handle: { remove: () => void } | null = null;
+      try {
+        const listener = native.addListener?.('settingsChanged', () => {
+          if (!active) return;
+          native
+            .getSettings()
+            .then((raw) => {
+              if (active && raw) callback(parseSettings(JSON.stringify(raw), platform));
+            })
+            .catch(() => undefined);
+        });
+        if (listener) {
+          void listener
+            .then((next) => {
+              if (active) handle = next;
+              else next.remove();
+            })
+            .catch(() => undefined);
+        }
+      } catch {
+        // The settings still load at start.
+      }
+      return () => {
+        active = false;
+        handle?.remove();
+        handle = null;
+      };
+    },
+    ready: () => undefined,
+    phase: () => undefined,
+    insertText: async (text) => {
+      let copied = false;
+      try {
+        copied = Boolean((await native.copyText({ text }))?.ok);
+      } catch {
+        copied = false;
+      }
+      return {
+        ok: copied,
+        inserted: false,
+        copied,
+        needsPermission: false,
+        message: copied
+          ? 'Copied. Paste it into your text field.'
+          : 'The text could not be copied. Copy it from the clipboard list.',
+      };
+    },
+    copyText: async (text) => {
+      try {
+        return Boolean((await native.copyText({ text }))?.ok);
+      } catch {
+        return false;
+      }
+    },
+    dismiss: async () => ({ ok: true }),
+    requestMicPermission: async () => {
+      try {
+        return { ok: Boolean((await native.requestMicPermission())?.ok) };
+      } catch {
+        return { ok: false };
+      }
+    },
+    getHistory: async () => {
+      try {
+        const result = await native.getHistory();
+        return parseHistory(JSON.stringify(result?.items ?? []));
+      } catch {
+        return [];
+      }
+    },
+    addHistory: async (text) => {
+      try {
+        const item = parseItem(JSON.stringify(await native.addHistory({ text })));
+        if (item) window.dispatchEvent(new Event('openwisper:history'));
+        return item;
+      } catch {
+        return null;
+      }
+    },
+    updateHistory: async (id, text) => {
+      try {
+        const changed = Boolean((await native.updateHistory({ id, text }))?.ok);
+        if (changed) window.dispatchEvent(new Event('openwisper:history'));
+        return changed;
+      } catch {
+        return false;
+      }
+    },
+    clearHistory: async () => {
+      try {
+        const cleared = Boolean((await native.clearHistory())?.ok);
+        window.dispatchEvent(new Event('openwisper:history'));
+        return cleared;
+      } catch {
+        return false;
+      }
+    },
+    checkUpdate: () => checkForUpdates(undefined),
+    openUpdate: async (url) => {
+      try {
+        return Boolean((await native.openUrl({ url }))?.ok);
+      } catch {
+        return false;
+      }
+    },
+    openStudio: () => undefined,
+    openExternal: (url) => {
+      try {
+        void Promise.resolve(native.openUrl({ url })).catch(() => undefined);
+      } catch {
+        // The link stays closed.
+      }
+    },
+    hide: () => undefined,
+    startNativeRecording: () =>
+      native
+        .startNativeRecording()
+        .then((result) => ({ ok: Boolean(result?.ok), reason: result?.reason || '' }))
+        .catch(() => ({ ok: false, reason: 'unavailable' })),
+    stopNativeRecording: async () => {
+      try {
+        const result = await native.stopNativeRecording();
+        nativeLevel = 0;
+        return {
+          ok: Boolean(result?.ok),
+          base64: typeof result?.base64 === 'string' ? result.base64 : undefined,
+          sampleRate: Number(result?.sampleRate) || 16000,
+          bytes: Number(result?.bytes) || 0,
+          peak: Number(result?.peak) || 0,
+          message: typeof result?.message === 'string' ? result.message : undefined,
+        };
+      } catch {
+        nativeLevel = 0;
+        return { ok: false, message: 'The recording could not be read.' };
+      }
+    },
+    cancelNativeRecording: () => {
+      nativeLevel = 0;
+      try {
+        void Promise.resolve(native.cancelNativeRecording()).catch(() => undefined);
+      } catch {
+        // The recorder may already be closed.
+      }
+    },
+    getNativeRecorderLevel: () => nativeLevel,
   };
 
   window.localflowDesktop = api;

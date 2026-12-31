@@ -124,8 +124,8 @@ declare global {
     stopBubble?: () => Promise<BubbleState>;
     openBubbleSettings?: () => void;
     requestBatteryExemption?: () => void;
-    startNativeRecording?: () => NativeRecorderStartResult;
-    stopNativeRecording?: () => NativeRecorderStopResult;
+    startNativeRecording?: () => NativeRecorderStartResult | Promise<NativeRecorderStartResult>;
+    stopNativeRecording?: () => NativeRecorderStopResult | Promise<NativeRecorderStopResult>;
     cancelNativeRecording?: () => void;
     getNativeRecorderLevel?: () => number;
     turnOff?: () => void;

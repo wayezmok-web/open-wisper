@@ -306,7 +306,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setUiPhase('requesting');
 
     if (hasNativeRecorder()) {
-      const { recording, reason } = startNativePcmRecording();
+      const { recording, reason } = await startNativePcmRecording();
       if (!recording) {
         if (reason === 'permission') {
           try {
@@ -428,7 +428,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     await startRecording();
   }
 
-  function stopRecording(): void {
+  async function stopRecording(): Promise<void> {
     if (getPhase() !== 'listening') return;
     stopTimer();
     setBusyText('Transcribing…');
@@ -446,7 +446,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     const runId = runIdRef.current;
     let samples: Float32Array;
     try {
-      samples = recording.stop();
+      samples = await recording.stop();
     } catch (stopError) {
       console.error('[OpenWisper overlay] could not finish recording:', stopError);
       showError('Recording failed', 'The recording could not be finished. Please try again.');
@@ -902,7 +902,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       if (settingsSection) closeSettings();
       beginFlow();
     } else if (command === 'stop') {
-      stopRecording();
+      void stopRecording();
     } else if (command === 'cancel') {
       cancelFlow();
     } else if (command === 'settings') {

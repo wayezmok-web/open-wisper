@@ -182,3 +182,5 @@ Date: 31 December 2026
   - The settings note now says the bubble disappears when no text field has focus or the keyboard closes.
 - Version bumped to 1.7.6 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.6 / versionCode 14, iOS MARKETING_VERSION 1.7.6 / CURRENT_PROJECT_VERSION 14, and the release workflow default tag.
 - Not tested on a real Android phone: the bubble hiding on a screen with a keyboard but no text field, and all other on-device visibility and typing behaviour.
+- Release v1.7.6: all jobs passed (Linux, Windows, Android, iOS, macOS desktop). Assets present: `OpenWisper-for-Android.apk` (14,955,405 bytes, SHA-256 `00a97a00f3ddb6d7b8bbf0e17ada1e39db3d78762e2818a35116433f53eb7c5c`), `OpenWisper-for-Apple.ipa`, `OpenWisper-1.7.6.AppImage`, `open-wisper_1.7.6_amd64.deb`, `OpenWisper.Setup.1.7.6.exe`, `OpenWisper-1.7.6-arm64.dmg` and `OpenWisper-1.7.6-arm64-mac.zip`. One Android file and one Apple file are on the release.
+  - Downloaded release APK: versionName 1.7.6, versionCode 14, built studio JS has the new visibility note. The APK was not installed or run on a phone here.
