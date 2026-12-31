@@ -76,3 +76,35 @@ Date: 31 December 2026
   - Release APK: 14,934,931 bytes, SHA-256 `59f4f52731d25186041e83ee84c90ea0fefd9907b13bb82fe12918fd93c3bf92`, versionName 1.7.1, versionCode 9. The built overlay CSS has `border-radius:28%`, `box-shadow:none` and `--live:#e08a5a`; the page assets include the direct-insert path.
   - Assets present: `OpenWisper.apk`, `OpenWisper.for.Android.apk`, AppImage, deb, exe, dmg, mac zip and `OpenWisper.for.Apple.ipa` (8,661,469 bytes). The IPA was not opened or installed here.
 - Not tested on a real device: direct insert into an open text file on Windows or macOS, the copper waveform with a real microphone, and the Android direct-to-clipboard path on a phone.
+
+## Version 1.7.2
+
+- Release v1.7.1 asset cleanup through the GitHub API:
+  - Deleted the duplicate asset `OpenWisper.for.Android.apk` (asset id 978805615).
+  - Renamed `OpenWisper.apk` to `OpenWisper-for-Android.apk` (asset id 978805614; SHA-256 still `59f4f52731d25186041e83ee84c90ea0fefd9907b13bb82fe12918fd93c3bf92`).
+  - Renamed `OpenWisper.for.Apple.ipa` to `OpenWisper-for-Apple.ipa` (asset id 978826274).
+  - The v1.7.1 release now lists one Android APK and one Apple IPA.
+- Version bumped to 1.7.2 in `package.json`, `src/lib/updates.ts`, Android versionName 1.7.2 / versionCode 10, iOS MARKETING_VERSION 1.7.2 / CURRENT_PROJECT_VERSION 10, and the release workflow default tag.
+- Release workflow and `scripts/build-apk.cjs` now write and upload one Android file named `OpenWisper-for-Android.apk` and one Apple file named `OpenWisper-for-Apple.ipa`.
+- Android text field detection:
+  - Added `FieldWatchService` (AccessibilityService) with `res/xml/accessibility_config.xml`. It reports a focused editable field or an input-method keyboard window, ignores password fields, and notifies `BubbleService`.
+  - `BubbleService` now removes its overlay view from the window manager when the view is the idle bubble, text field detection is on, and no field is focused. It adds the view back when a field or keyboard opens, or while recording or a panel is open. Without the Accessibility permission, the bubble behaves as before and stays visible.
+  - The app settings add a Turn on text field detection button that opens Android Accessibility settings, and the bubble state includes `fieldWatch`.
+- Wispr feature port (Apache-2.0, see `THIRD_PARTY_NOTICES.md`):
+  - Added `src/lib/wispr.ts` with modes Write / Polish / Translate, 23 target languages including Hinglish, a 34-language speech list remains, Hindi script toggle, custom spellings as `heard = correct`, Groq speech model pick, text model and chat model picks with fallback order, live model refresh, and the AI chat assistant.
+  - Wired the new settings into `SettingsPanel`, Electron `main.cjs`, Android `OverlayStore`, `androidBridge`, `Overlay` and `QuickRecorder`. Polish and translate with a Groq key use Groq chat completions; polish without a key falls back to the local clean rules; translate without a key shows an error instead of sending untranslated text.
+  - Added an AI chat card to the app window with a Copy reply button.
+  - The Wispr keyboard, encrypted audio history retry, payment-app auto-pause, dark mode and the in-app updater were not copied.
+- Build: `npm run build` exit 0 at version 1.7.2. `node --check electron/main.cjs` exit 0.
+- Browser tests with mocked Groq and a desktop/Android mock bridge on the dev server:
+  - Main page shows the Write / Polish / Translate buttons. Translate shows the Translate to list with 23 options. Selecting Hinglish and entering `ssblity = accessibility` stored `mode: translate`, `targetLanguage: hinglish` and the spellings in local storage.
+  - `applySpellings` changed `check ssblity and notication` to `check accessibility and notification`.
+  - AI chat sent the question with the selected model and showed the mocked reply. The Copy reply button changed to Copied. No console errors.
+  - `shapeTranscript` tried `qwen/qwen3.8-27b`, got a mocked 404, then tried `openai/gpt-oss-120b` and returned the mocked text. The translate prompt asked for natural Hinglish. Polish without a key returned `Hello accessibility.`. Translate without a key returned `Translate needs a Groq API key. Add one in Settings or switch to Polish.`. Write without a key returned `hello world`.
+- Local Android APK: `release/OpenWisper-for-Android.apk`, 14,946,453 bytes, SHA-256 `6cd0e7a3ef14f3710de92238c5670a8660884e13b71565a7cd71729476abfbb2`, versionName 1.7.2, versionCode 10. The manifest declares `FieldWatchService` with `BIND_ACCESSIBILITY_SERVICE`, `res/xml/accessibility_config.xml` is packed, `FieldWatchService` is in the dex, and the built JS contains the new settings text.
+- Not tested: the on-device hide/show behavior of the Accessibility watcher on a real Android phone, enabling the Accessibility service, the bubble re-showing when a field opens, a real Groq key and real Groq text/chat replies (only mocked replies were used), and the iOS/macOS build for this version (built by the release workflow only).
+- Release v1.7.2 (run 52995377101, attempt 2: the first attempt had the macOS desktop job cancelled while queued; the rerun of only the failed job succeeded). All jobs passed: Linux, Windows, Android, macOS desktop and iOS.
+  - Assets present: `OpenWisper-for-Android.apk` (14,946,445 bytes, SHA-256 `097e33efdab8ff98a4d6a53ca4c70ac602d31c266a3e15d6c2b8e8e46035e137`), `OpenWisper-for-Apple.ipa` (8,666,275 bytes, SHA-256 `90f06711429251e28212ae7f3838f9c8cdf6169d322a37b13c3ec24fb35b5fa1`), `OpenWisper-1.7.2.AppImage` (134,178,774 bytes), `open-wisper_1.7.2_amd64.deb` (107,462,596 bytes), `OpenWisper.Setup.1.7.2.exe` (126,731,520 bytes), `OpenWisper-1.7.2-arm64.dmg` (128,906,692 bytes) and `OpenWisper-1.7.2-arm64-mac.zip` (125,034,901 bytes). There is exactly one Android file and one Apple file on the release.
+  - Downloaded release APK: manifest versionName 1.7.2, versionCode 10, `FieldWatchService` declared once, built page JS contains the Dictation mode text. The APK hash matched the release digest.
+  - Downloaded release IPA: archive holds `Payload/OpenWisper.app`; Info.plist has bundle id `app.openwisper.mobile`, version 1.7.2, build 10 and `NSMicrophoneUsageDescription`. It has no `_CodeSignature` folder, so it is unsigned. The IPA and the desktop installers were not installed or opened here.
+- Not tested on a real Android phone: enabling the Accessibility service, the bubble disappearing when no field is open, the bubble coming back when a field or keyboard opens, and recording from the hidden-then-shown bubble.
