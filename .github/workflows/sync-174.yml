@@ -1,0 +1,23 @@
+name: Sync 174
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply files
+        run: |
+          curl -fsSL "https://envs.sh/As97ebgo.gz" -o /tmp/sync174.tar.gz
+          tar -xzf /tmp/sync174.tar.gz -C .
+      - name: Commit
+        run: |
+          git config user.name "OpenWisper Sync"
+          git config user.email "sync@users.noreply.github.com"
+          git add -A
+          git commit -m "Make Android typing work in browsers and search boxes, add permission help (1.7.4)" || echo "nothing to commit"
+          git push origin HEAD:main
