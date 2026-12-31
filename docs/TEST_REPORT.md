@@ -1,6 +1,6 @@
 # Floating bubble test report
 
-Date: 30 December 2026
+Date: 31 December 2026
 
 ## Environment
 
@@ -31,7 +31,11 @@ Date: 30 December 2026
   - `release/OpenWisper-1.2.0.AppImage` (134,170,302 bytes, SHA-256 `49cc20b56c9d724fdbfb7d5bf208a7e44e0b50c2889766ac40decb508b4d040c`).
   - `release/open-wisper_1.2.0_amd64.deb` (106,616,264 bytes, SHA-256 `4393d116b1b119486f891b5fbfab73b410e0df95e8b3fbce4a829cbce4038176`).
   - The app archive inside `release/linux-unpacked/resources/app.asar` contains the new minimal `dist/index.html` (title OpenWisper) and the 1.2.0 assets.
-- Android APK rebuilt with the new minimal page and microphone button (`release/OpenWisper.apk`, 14,987,461 bytes, SHA-256 `85b47e3c6953382cfa63c5bb80641c30871ae205408b536898da9a6fff6b492e`). The APK is not installed or run on a device or emulator.
+- Android APK from the release workflow (run 52897942533, commit 05cba2a), uploaded to the v1.2.0 release: `OpenWisper.apk`, 14,903,405 bytes, SHA-256 `094a53a4a3ebe30fd3d86ee9dffb64ccb5f41dadf2d931da484f03bbb0d2c891`.
+  - The APK manifest has versionName 1.2.0 and versionCode 2. The earlier 1.2.0 APK had versionName 1.0 and versionCode 1.
+  - The signing certificate SHA-256 is `D6:3A:C2:13:AA:76:2A:16:AD:CD:4F:62:E9:44:16:94:0B:4B:14:07:CF:DD:7C:8B:40:85:10:4E:B0:D8:DC:89`, the same cert as the v1.0.0 APK. The new APK installs as an update over v1.0.0.
+  - The APK contains the new page assets (Clipboard, Auto-update, version 1.2.0).
+  - The APK is not installed or run on a device or emulator.
 
 ## Not tested here
 
@@ -51,3 +55,4 @@ Date: 30 December 2026
 - Every transcription is saved to the local clipboard history (up to 500), including declined ones. Editing before Confirm replaces that saved take.
 - The update button and auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
 - The Windows and macOS builds are not code-signed.
+- The Android APK is debug signed with the public key in `android/openwisper-debug.keystore`. The fixed key keeps the app signature the same so new APKs install over older copies.
