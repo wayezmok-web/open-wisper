@@ -24,21 +24,22 @@ Date: 31 December 2026
   - A mocked 401 reply showed Groq did not accept this key.
   - Get a free key called `openUrl` with `https://console.groq.com/keys`.
   - Remove key cleared the saved key and showed that speech uses the local small model again.
-- App window in the preview browser (Android mock bridge) at version v1.4.0, unchanged in 1.5.0: Floating bubble On/Off controls, Show floating bubble calls `startBubble`, Allow background use calls `requestBatteryExemption` when battery use is not allowed.
-- Overlay page in the preview browser (Android mock bridge) at version v1.4.0, unchanged in 1.5.0:
+- App window in the preview browser (Android mock bridge) at version v1.4.0, unchanged in 1.5.0 and 1.6.0: Floating bubble On/Off controls, Show floating bubble calls `startBubble`, Allow background use calls `requestBatteryExemption` when battery use is not allowed.
+- Overlay page in the preview browser (Android mock bridge) at version v1.4.0, unchanged in 1.5.0 and 1.6.0:
   - The bubble renders with the `is-draggable` class and a gear button at the top-right.
   - Tapping the gear opens the bubble settings sheet with the Size slider.
   - A pointer drag sends `moveBubble` deltas that sum to -60, -40 and does not start a recording.
   - Tapping the bubble after the drag shows the Use the microphone? bar.
   - Holding the bubble for 420 ms opens the settings sheet.
 - Android APK (local build, `npm run android:apk`): `release/OpenWisper.apk`, 14,932,227 bytes, SHA-256 `a3e2bb9f1ad13ce179925b69b114bb8a47eaac1924a450702b48258f9f4f1cfe`. Manifest versionName 1.6.0, versionCode 6. `classes6.dex` contains `NativeRecorder`, `startNativeRecording`, `stopNativeRecording`, `getNativeRecorderLevel`, `turnOff` and `closeIfOpen`. Page assets contain the Android bridge calls for the native recorder and turn off. Signing certificate SHA-256 `d63ac213aa762a16adcd4f62e94416940b4b1407cfdd7c8b4085104eb0d8dc89`.
-- Android APK from the release workflow (run 52906955805, commit b7918b0), uploaded to release v1.5.0: `OpenWisper.apk`, 14,926,615 bytes, SHA-256 `35114339172126030eec7e80cb290d10a01376430603d076862512ff7cf43e38`.
-  - Manifest: versionName 1.5.0, versionCode 5, targetSdkVersion 37.
+- Android APK from the release workflow (run 52981029634, attempt 2, commit 8d4fb941), uploaded to release v1.6.0: `OpenWisper.apk`, 14,932,219 bytes, SHA-256 `6328bf920034f4c01a7d0128964b65b1c129038e1bc96fbe08a8a45a1ab948e3`.
+  - Manifest: versionName 1.6.0, versionCode 6, targetSdkVersion 37.
   - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone (0x80) and receiver `app.openwisper.mobile.BubbleBootReceiver` for BOOT_COMPLETED are present.
   - Signing certificate SHA-256 `D6:3A:C2:13:AA:76:2A:16:AD:CD:4F:62:E9:44:16:94:0B:4B:14:07:CF:DD:7C:8B:40:85:10:4E:B0:D8:DC:89`, the same cert as the v1.0.0 APK.
-  - Page assets include the Groq speech key field, the Groq settings key bridge and the Groq transcription path in the bubble.
+  - Page assets include the native recorder bridge calls, the Turn off control, the Groq speech key field, the Groq settings key bridge and the Groq transcription path in the bubble.
+  - The first run attempt failed in the Linux desktop job at `npm ci`. The failed job was rerun; attempt 2 passed all four jobs (Android, Windows, macOS, Linux).
   - The APK is not installed or run on a device or emulator.
-- Release v1.5.0 has the AppImage, deb, exe, dmg, mac zip and APK assets. The release is the latest release.
+- Release v1.6.0 has the AppImage, deb, exe, dmg, mac zip and APK assets. The release is the latest release.
 
 ## Not tested here
 
@@ -53,6 +54,7 @@ Date: 31 December 2026
 - Windows and macOS installers and behavior (the text-field watcher is not implemented there).
 - Android runtime permission dialogs, the display-over-other-apps screen, the battery optimization dialog, the foreground service, the overlay WebView, the overlay window, touch dragging on a phone, the gear and settings sheet on a phone, the Android keyboard in review, and the bubble service notification.
 - Starting the bubble again when the app opens, keeping it alive after the app is closed, and starting it after a phone restart.
+- Android `AudioRecord` in `NativeRecorder` on a real phone: sample rate selection, permission handling, recording from the app and from the bubble, and the base64 audio return to JavaScript.
 - Android microphone capture inside the overlay WebView and the speech model cache in the overlay WebView.
 - Update checks against the real GitHub Releases API from the Electron main process or the Android WebView.
 - Android bubble on ChromeOS.
@@ -65,7 +67,7 @@ Date: 31 December 2026
 - Linux field detection depends on AT-SPI and on the app exposing editable fields.
 - On Wayland, focus restore and auto-paste are not supported; the app falls back to the clipboard.
 - Every transcription is saved to the local clipboard history (up to 500), including declined ones. Editing before Confirm replaces that saved take.
-- The update button and auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
+- The update button and auto-update check only read GitHub releases and open the release page. They do not download or install updates.
 - The Windows and macOS builds are not code-signed.
 - The Android APK is debug signed with the public key in `android/openwisper-debug.keystore`. The fixed key keeps the app signature the same so new APKs install over older copies.
 - The Android bubble copies text to the clipboard. It cannot type into other apps.
