@@ -62,3 +62,17 @@ Date: 31 December 2026
 - The Apple `.ipa` is unsigned and needs your Apple ID signature before it installs on an iPhone or iPad.
 - The update button and the auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
 - Every transcription is saved to the local clipboard history (up to 500), including declined ones.
+
+## Version 1.7.1
+
+- Build: `npm run build` exit 0 at version 1.7.1.
+- Browser page and overlay at version 1.7.1 with desktop and Android mock bridges, mocked Groq and mocked native recorder PCM:
+  - Desktop overlay: Stop sent the transcript to `insertText` with `Hello from the test.`. The phases were idle, listening, processing, success. No review box opened and the bar label showed Inserted.
+  - Android overlay: Stop called `copyText` with `Copied straight away.`. The phases were idle, listening, processing, success. No review box opened.
+  - Android app QuickRecorder: Stop called `copyText` with `Direct to clipboard.`, saved the same text in history, and closed the card. No review box opened.
+  - Copper waveform during listening: all 540 drawn pixels were copper (red > green > blue). The canvas changed between two frames 250 ms apart (98 pixels changed). The screenshot was saved to `shots/copper-bar-171.png`.
+- Local Android APK: `release/OpenWisper.apk`, 14,934,955 bytes, SHA-256 `70422e38173a23946ce57ae3c7c18a2bbd9e6ca0fc5b86cd7a39a298e0206d45`, versionName 1.7.1, versionCode 9.
+- Release v1.7.1 (run 52991307139, attempt 1): the Android, Windows, Linux, macOS desktop and iOS jobs all passed.
+  - Release APK: 14,934,931 bytes, SHA-256 `59f4f52731d25186041e83ee84c90ea0fefd9907b13bb82fe12918fd93c3bf92`, versionName 1.7.1, versionCode 9. The built overlay CSS has `border-radius:28%`, `box-shadow:none` and `--live:#e08a5a`; the page assets include the direct-insert path.
+  - Assets present: `OpenWisper.apk`, `OpenWisper.for.Android.apk`, AppImage, deb, exe, dmg, mac zip and `OpenWisper.for.Apple.ipa` (8,661,469 bytes). The IPA was not opened or installed here.
+- Not tested on a real device: direct insert into an open text file on Windows or macOS, the copper waveform with a real microphone, and the Android direct-to-clipboard path on a phone.
