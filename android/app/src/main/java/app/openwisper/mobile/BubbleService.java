@@ -1,0 +1,535 @@
+package app.openwisper.mobile;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.WebViewAssetLoader;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+
+/** Keeps a small transparent WebView on top of other apps as the floating bubble. */
+public class BubbleService extends Service {
+    private static final String CHANNEL_ID = "openwisper_bubble";
+    private static final int NOTIFICATION_ID = 4201;
+    private static final String BASE_URL = "https://appassets.androidplatform.net/";
+
+    private static final int BAR_WIDTH_DP = 376;
+    private static final int BAR_HEIGHT_DP = 88;
+    private static final int REVIEW_WIDTH_DP = 392;
+    private static final int REVIEW_HEIGHT_DP = 216;
+    private static final int SETTINGS_WIDTH_DP = 372;
+    private static final int SETTINGS_HEIGHT_DP = 360;
+
+    private static volatile boolean running = false;
+    private static volatile BubbleService instance = null;
+
+    private WindowManager windowManager;
+    private WebView webView;
+    private WindowManager.LayoutParams params;
+    private WebViewAssetLoader assetLoader;
+    private Handler mainHandler;
+
+    private String currentView = "bubble";
+    private int bubbleLeftDp = -1;
+    private int bubbleTopDp = -1;
+    private int bubbleSizeDp = 52;
+    private float density = 1f;
+    private int screenWidthDp = 360;
+    private int screenHeightDp = 640;
+
+    static boolean isRunning() {
+        return running;
+    }
+
+    static void onExternalSettingsChange() {
+        BubbleService service = instance;
+        if (service != null) service.applySettingsChange();
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        mainHandler = new Handler(Looper.getMainLooper());
+        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        density = getResources().getDisplayMetrics().density;
+        createNotificationChannel();
+
+        Notification notification = buildNotification();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception e) {
+            try {
+                startForeground(NOTIFICATION_ID, notification);
+            } catch (Exception ignored) {
+                stopSelf();
+                return;
+            }
+        }
+        running = true;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (webView == null) {
+            mainHandler.post(this::createOverlay);
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        instance = null;
+        if (webView != null) {
+            WebView view = webView;
+            webView = null;
+            BridgeHub.clearOverlay(view);
+            try {
+                windowManager.removeView(view);
+            } catch (Exception ignored) {
+                // The view may already be removed.
+            }
+            try {
+                view.destroy();
+            } catch (Exception ignored) {
+                // The WebView may already be destroyed.
+            }
+        }
+        BridgeHub.settingsChanged(null);
+        super.onDestroy();
+    }
+
+    private void createNotificationChannel() {
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null && manager.getNotificationChannel(CHANNEL_ID) == null) {
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "Floating bubble",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            channel.setDescription("Keeps the OpenWisper bubble on top of other apps.");
+            manager.createNotificationChannel(channel);
+        }
+    }
+
+    private Notification buildNotification() {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        return new Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_bubble)
+            .setContentTitle("OpenWisper bubble is on")
+            .setContentText("Drag the bubble anywhere. Tap to talk. Hold for settings.")
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .build();
+    }
+
+    private void createOverlay() {
+        if (webView != null) return;
+        updateScreenSize();
+        bubbleSizeDp = OverlayStore.bubbleSize(this);
+
+        assetLoader = new WebViewAssetLoader.Builder()
+            .setDomain("appassets.androidplatform.net")
+            .addPathHandler("/", this::serveAsset)
+            .build();
+
+        WebView view = new WebView(this);
+        view.setBackgroundColor(Color.TRANSPARENT);
+        view.setVerticalScrollBarEnabled(false);
+        view.setHorizontalScrollBarEnabled(false);
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setDatabaseEnabled(true);
+        view.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        view.getSettings().setAllowFileAccess(false);
+        view.getSettings().setAllowContentAccess(false);
+
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                return true;
+            }
+        });
+
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                boolean wantsAudio = false;
+                for (String resource : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                        wantsAudio = true;
+                        break;
+                    }
+                }
+                if (wantsAudio
+                    && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                } else {
+                    request.deny();
+                }
+            }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                return true;
+            }
+        });
+
+        BubbleBridge bridge = new BubbleBridge();
+        view.addJavascriptInterface(bridge, "localflowAndroid");
+
+        params = new WindowManager.LayoutParams(
+            dpToPx(bubbleSizeDp + 16),
+            dpToPx(bubbleSizeDp + 16),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.START;
+
+        bubbleLeftDp = OverlayStore.savedBubbleX(this, defaultBubbleLeft());
+        bubbleTopDp = OverlayStore.savedBubbleY(this, defaultBubbleTop());
+        clampBubblePosition();
+        params.x = dpToPx(bubbleLeftDp);
+        params.y = dpToPx(bubbleTopDp);
+
+        webView = view;
+        BridgeHub.registerOverlay(view);
+        try {
+            windowManager.addView(view, params);
+        } catch (Exception e) {
+            webView = null;
+            BridgeHub.clearOverlay(view);
+            try {
+                view.destroy();
+            } catch (Exception ignored) {
+                // The WebView may already be destroyed.
+            }
+            stopSelf();
+            return;
+        }
+        view.loadUrl(BASE_URL + "overlay.html");
+    }
+
+    private WebResourceResponse serveAsset(String path) {
+        String clean = path == null ? "" : path;
+        if (clean.startsWith("/")) clean = clean.substring(1);
+        if (clean.isEmpty()) clean = "overlay.html";
+        if (clean.contains("..")) return notFound();
+        try {
+            InputStream stream = getAssets().open("public/" + clean);
+            String mime = mimeTypeFor(clean);
+            String encoding = null;
+            if (mime.startsWith("text/")
+                || mime.equals("application/javascript")
+                || mime.equals("application/json")
+                || mime.equals("image/svg+xml")) {
+                encoding = "utf-8";
+            }
+            return new WebResourceResponse(mime, encoding, stream);
+        } catch (IOException e) {
+            return notFound();
+        }
+    }
+
+    private WebResourceResponse notFound() {
+        return new WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            404,
+            "Not Found",
+            new HashMap<String, String>(),
+            new ByteArrayInputStream(new byte[0])
+        );
+    }
+
+    private static String mimeTypeFor(String path) {
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".html")) return "text/html";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".wasm")) return "application/wasm";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        return "application/octet-stream";
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * density);
+    }
+
+    private void updateScreenSize() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Rect bounds = windowManager.getCurrentWindowMetrics().getBounds();
+            screenWidthDp = Math.round(bounds.width() / density);
+            screenHeightDp = Math.round(bounds.height() / density);
+        } else {
+            DisplayMetrics metrics = new DisplayMetrics();
+            windowManager.getDefaultDisplay().getRealMetrics(metrics);
+            screenWidthDp = Math.round(metrics.widthPixels / density);
+            screenHeightDp = Math.round(metrics.heightPixels / density);
+        }
+    }
+
+    private int defaultBubbleLeft() {
+        int size = bubbleSizeDp + 16;
+        return Math.max(0, screenWidthDp - size - 8);
+    }
+
+    private int defaultBubbleTop() {
+        int size = bubbleSizeDp + 16;
+        return Math.max(0, screenHeightDp - size - 96);
+    }
+
+    private void clampBubblePosition() {
+        int size = bubbleSizeDp + 16;
+        int maxX = Math.max(0, screenWidthDp - size);
+        int maxY = Math.max(0, screenHeightDp - size);
+        bubbleLeftDp = Math.max(0, Math.min(maxX, bubbleLeftDp));
+        bubbleTopDp = Math.max(0, Math.min(maxY, bubbleTopDp));
+    }
+
+    private void applyView(String view, String phase) {
+        if (webView == null || params == null) return;
+        updateScreenSize();
+        String target = view == null ? "bubble" : view;
+        if ("bubble".equals(phase)) target = "bubble";
+        currentView = target;
+
+        int widthDp;
+        int heightDp;
+        boolean focusable;
+        int xDp;
+        int yDp;
+
+        if ("bubble".equals(target)) {
+            bubbleSizeDp = OverlayStore.bubbleSize(this);
+            clampBubblePosition();
+            widthDp = bubbleSizeDp + 16;
+            heightDp = bubbleSizeDp + 16;
+            focusable = false;
+            xDp = bubbleLeftDp;
+            yDp = bubbleTopDp;
+        } else {
+            int targetWidth;
+            int targetHeight;
+            if ("settings".equals(target)) {
+                targetWidth = SETTINGS_WIDTH_DP;
+                targetHeight = SETTINGS_HEIGHT_DP;
+            } else if ("review".equals(target)) {
+                targetWidth = REVIEW_WIDTH_DP;
+                targetHeight = REVIEW_HEIGHT_DP;
+            } else {
+                targetWidth = BAR_WIDTH_DP;
+                targetHeight = BAR_HEIGHT_DP;
+            }
+            widthDp = Math.min(targetWidth, Math.max(200, screenWidthDp - 16));
+            heightDp = Math.min(targetHeight, Math.max(88, screenHeightDp - 16));
+            focusable = !"bar".equals(target);
+            // Keep the top-right corner of the panel at the bubble's top-right corner.
+            int bubbleWindow = bubbleSizeDp + 16;
+            xDp = bubbleLeftDp + bubbleWindow - widthDp;
+            yDp = bubbleTopDp;
+            xDp = Math.max(8, Math.min(screenWidthDp - widthDp - 8, xDp));
+            yDp = Math.max(8, Math.min(screenHeightDp - heightDp - 8, yDp));
+        }
+
+        params.width = dpToPx(widthDp);
+        params.height = dpToPx(heightDp);
+        params.x = dpToPx(xDp);
+        params.y = dpToPx(yDp);
+        int flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        if (!focusable) flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        params.flags = flags;
+        if (focusable) {
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        } else {
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED;
+        }
+        try {
+            windowManager.updateViewLayout(webView, params);
+        } catch (Exception ignored) {
+            // The view may be gone.
+        }
+        if (focusable) {
+            webView.requestFocus();
+        } else {
+            webView.clearFocus();
+        }
+    }
+
+    private void moveBubble(float dx, float dy) {
+        if (webView == null || params == null) return;
+        if (!"bubble".equals(currentView)) return;
+        bubbleLeftDp += Math.round(dx);
+        bubbleTopDp += Math.round(dy);
+        clampBubblePosition();
+        params.x = dpToPx(bubbleLeftDp);
+        params.y = dpToPx(bubbleTopDp);
+        try {
+            windowManager.updateViewLayout(webView, params);
+        } catch (Exception ignored) {
+            // The view may be gone.
+        }
+        OverlayStore.saveBubblePosition(this, bubbleLeftDp, bubbleTopDp);
+    }
+
+    private void applySettingsChange() {
+        mainHandler.post(() -> {
+            if (webView == null || params == null) return;
+            if ("bubble".equals(currentView)) {
+                applyView("bubble", "idle");
+            } else {
+                bubbleSizeDp = OverlayStore.bubbleSize(this);
+            }
+        });
+    }
+
+    /** Methods exposed to the bubble WebView page as window.localflowAndroid. */
+    public class BubbleBridge {
+        @JavascriptInterface
+        public String getSettings() {
+            return OverlayStore.settingsJson(BubbleService.this).toString();
+        }
+
+        @JavascriptInterface
+        public String setSettings(String patchJson) {
+            JSONObject next = OverlayStore.applySettings(BubbleService.this, patchJson);
+            applySettingsChange();
+            BridgeHub.settingsChanged(webView);
+            return next.toString();
+        }
+
+        @JavascriptInterface
+        public String getHistory() {
+            return OverlayStore.history(BubbleService.this).toString();
+        }
+
+        @JavascriptInterface
+        public String addHistory(String text) {
+            JSONObject item = OverlayStore.addHistory(BubbleService.this, text);
+            BridgeHub.historyChanged(webView);
+            BridgeHub.settingsChanged(webView);
+            return item == null ? "" : item.toString();
+        }
+
+        @JavascriptInterface
+        public boolean updateHistory(String id, String text) {
+            boolean changed = OverlayStore.updateHistory(BubbleService.this, id, text);
+            if (changed) BridgeHub.historyChanged(webView);
+            return changed;
+        }
+
+        @JavascriptInterface
+        public boolean clearHistory() {
+            boolean cleared = OverlayStore.clearHistory(BubbleService.this);
+            BridgeHub.historyChanged(webView);
+            BridgeHub.settingsChanged(webView);
+            return cleared;
+        }
+
+        @JavascriptInterface
+        public boolean copyText(String text) {
+            OpenWisperBridge.copyToClipboard(getApplicationContext(), text);
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean openUrl(String url) {
+            return OpenWisperBridge.openBrowser(BubbleService.this, url);
+        }
+
+        @JavascriptInterface
+        public boolean openUpdate(String url) {
+            if (url == null || !url.startsWith("https://github.com/wayezmok-web/open-wisper/")) {
+                url = "https://github.com/wayezmok-web/open-wisper/releases/latest";
+            }
+            return OpenWisperBridge.openBrowser(BubbleService.this, url);
+        }
+
+        @JavascriptInterface
+        public boolean requestMicPermission() {
+            return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface
+        public void phase(String phase, String view) {
+            mainHandler.post(() -> applyView(view, phase));
+        }
+
+        @JavascriptInterface
+        public void moveBubble(float dx, float dy) {
+            mainHandler.post(() -> BubbleService.this.moveBubble(dx, dy));
+        }
+
+        @JavascriptInterface
+        public void ready() {
+            mainHandler.post(() -> applyView("bubble", "idle"));
+        }
+
+        @JavascriptInterface
+        public boolean dismiss() {
+            return true;
+        }
+    }
+}

@@ -2148,6 +2148,16 @@ h1 {
   cursor: pointer;
 }
 
+.settings-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-bubble .btn {
+  align-self: flex-start;
+}
+
 .settings-update {
   display: flex;
   align-items: center;

@@ -30,6 +30,8 @@ export function SettingsPanel() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [bubbleState, setBubbleState] = useState<BubbleState | null>(null);
+  const [bubbleBusy, setBubbleBusy] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const historyCountRef = useRef(-1);
   const autoCheckedRef = useRef(false);
@@ -38,6 +40,15 @@ export function SettingsPanel() {
     const list = await loadHistory(api);
     historyCountRef.current = list.length;
     setHistory(list);
+  }
+
+  async function refreshBubble(): Promise<void> {
+    if (!api?.getBubbleState) return;
+    try {
+      setBubbleState(await api.getBubbleState());
+    } catch {
+      // Keep the last known state.
+    }
   }
 
   async function runCheck(): Promise<void> {
@@ -78,8 +89,15 @@ export function SettingsPanel() {
     }
     const offSettings = api?.onSettings?.((next) => {
       if (next) applySettings(next);
+      void refreshBubble();
     });
     void refreshHistory();
+    void refreshBubble();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshBubble();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     const offLocalHistory = onLocalHistoryChange(() => {
       void refreshHistory();
     });
@@ -88,6 +106,8 @@ export function SettingsPanel() {
       active = false;
       offSettings?.();
       offLocalHistory();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,7 +116,7 @@ export function SettingsPanel() {
   const effectiveAuto = desktop ? desktop.autoUpdate : autoUpdate;
   useEffect(() => {
     // The desktop app checks at start-up. The browser page checks here instead.
-    if (autoCheckedRef.current || !effectiveAuto || api) return;
+    if (autoCheckedRef.current || !effectiveAuto || api?.isDesktop) return;
     autoCheckedRef.current = true;
     void runCheck();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,6 +145,30 @@ export function SettingsPanel() {
       }
     }
     if (next) void runCheck();
+  }
+
+  async function startBubble(): Promise<void> {
+    if (!api?.startBubble) return;
+    setBubbleBusy(true);
+    try {
+      setBubbleState(await api.startBubble());
+    } catch {
+      // Keep the last state.
+    } finally {
+      setBubbleBusy(false);
+    }
+  }
+
+  async function stopBubble(): Promise<void> {
+    if (!api?.stopBubble) return;
+    setBubbleBusy(true);
+    try {
+      setBubbleState(await api.stopBubble());
+    } catch {
+      // Keep the last state.
+    } finally {
+      setBubbleBusy(false);
+    }
   }
 
   async function clearAll(): Promise<void> {
@@ -158,6 +202,41 @@ export function SettingsPanel() {
           <span className="app-section-title">Settings</span>
           <span className="settings-version">v{desktop?.version || APP_VERSION}</span>
         </div>
+
+        {bubbleState && (
+          <div className="settings-bubble">
+            <span className="settings-row">
+              <span>Floating bubble</span>
+              <span className="settings-value">
+                {!bubbleState.overlay ? 'Permission needed' : bubbleState.running ? 'On' : 'Off'}
+              </span>
+            </span>
+            {!bubbleState.overlay ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => api?.openBubbleSettings?.()}
+              >
+                Allow display over other apps
+              </button>
+            ) : bubbleState.running ? (
+              <button type="button" className="btn" onClick={() => void stopBubble()} disabled={bubbleBusy}>
+                Hide floating bubble
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={() => void startBubble()} disabled={bubbleBusy}>
+                Show floating bubble
+              </button>
+            )}
+            <p className="settings-note">
+              {!bubbleState.overlay
+                ? 'Allow display over other apps for OpenWisper, then come back and tap Show floating bubble.'
+                : !bubbleState.mic
+                  ? 'Tap Show floating bubble and allow the microphone, so the bubble can record.'
+                  : 'The bubble floats over other apps. Drag it anywhere. Tap it to talk. Hold it for settings.'}
+            </p>
+          </div>
+        )}
 
         {desktop && (
           <>

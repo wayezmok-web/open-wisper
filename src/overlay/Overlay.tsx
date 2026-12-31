@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { Icon } from '../components/Icons';
 import { Waveform } from '../components/Waveform';
-import { blobToMono16k, describeAudioError } from '../lib/audio';
+import { startPcmRecording } from '../lib/pcmRecorder';
+import type { PcmRecording } from '../lib/pcmRecorder';
 import { applyStyle, sanitizeTranscript } from '../lib/cleanup';
 import type { CleanupMode } from '../lib/cleanup';
 import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
@@ -19,12 +20,6 @@ interface OverlayPrefs {
 
 const PREFS_KEY = 'localflow.prefs.v1';
 const MIC_KEY = 'openwisper.micAllowed.v1';
-const MIME_CANDIDATES = [
-  'audio/webm;codecs=opus',
-  'audio/webm',
-  'audio/mp4',
-  'audio/ogg;codecs=opus',
-];
 
 function isCleanupMode(value: unknown): value is CleanupMode {
   return value === 'raw' || value === 'clean' || value === 'email' || value === 'bullets';
@@ -61,11 +56,6 @@ function setMicAllowed(allowed: boolean): void {
   } catch {
     // Local storage is optional.
   }
-}
-
-function pickMimeType(): string | undefined {
-  if (typeof MediaRecorder === 'undefined') return undefined;
-  return MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type));
 }
 
 function micErrorMessage(error: unknown): string {
@@ -130,11 +120,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  const pcmRef = useRef<PcmRecording | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const ignoreClickUntilRef = useRef(0);
+  const dragRef = useRef<{ id: number; x: number; y: number; timer: number | null } | null>(null);
   const timerIdRef = useRef<number | null>(null);
   const successTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -192,45 +182,23 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     return clientRef.current;
   }
 
-  function closeAudioGraph(): void {
-    const context = audioCtxRef.current;
-    audioCtxRef.current = null;
-    analyserRef.current = null;
-    if (context) void context.close().catch(() => undefined);
-  }
-
   function releaseStream(): void {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    closeAudioGraph();
-  }
-
-  function detachRecorder(): void {
-    const recorder = mediaRecorderRef.current;
-    if (recorder) {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.onerror = null;
-    }
-    mediaRecorderRef.current = null;
-    chunksRef.current = [];
   }
 
   function abortRecorder(): void {
     stopTimer();
-    const recorder = mediaRecorderRef.current;
-    if (recorder) {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.onerror = null;
+    const recording = pcmRef.current;
+    pcmRef.current = null;
+    analyserRef.current = null;
+    if (recording) {
       try {
-        if (recorder.state !== 'inactive') recorder.stop();
+        recording.cancel();
       } catch {
         // The recorder may already be closed.
       }
     }
-    mediaRecorderRef.current = null;
-    chunksRef.current = [];
     releaseStream();
   }
 
@@ -328,7 +296,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setBusyText('Transcribing…');
     setUiPhase('requesting');
 
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (!navigator.mediaDevices?.getUserMedia) {
       showError('Microphone unavailable', 'This system cannot record from a microphone here.');
       return;
     }
@@ -362,43 +330,14 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setMicAllowed(true);
 
     try {
-      const legacyWindow = window as unknown as { webkitAudioContext?: typeof AudioContext };
-      const AudioCtor = window.AudioContext ?? legacyWindow.webkitAudioContext;
-      if (AudioCtor) {
-        const context = new AudioCtor();
-        audioCtxRef.current = context;
-        if (context.state === 'suspended') {
-          try {
-            await context.resume();
-          } catch {
-            // The waveform will stay quiet, but recording can still work.
-          }
-        }
-        const source = context.createMediaStreamSource(stream);
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.8;
-        source.connect(analyser);
-        analyserRef.current = analyser;
+      const recording = await startPcmRecording(stream);
+      if (runId !== runIdRef.current || getPhase() !== 'requesting') {
+        recording.cancel();
+        streamRef.current = null;
+        return;
       }
-
-      const mimeType = pickMimeType();
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      chunksRef.current = [];
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-      };
-      recorder.onerror = () => {
-        if (runId !== runIdRef.current) return;
-        showError('Recording failed', 'The microphone stopped unexpectedly. Please try again.');
-      };
-      recorder.onstop = () => {
-        void handleRecorderStop(runId);
-      };
-
-      recorder.start(250);
+      pcmRef.current = recording;
+      analyserRef.current = recording.analyser;
       recStartRef.current = performance.now();
       setElapsedMs(0);
       if (timerIdRef.current !== null) window.clearInterval(timerIdRef.current);
@@ -444,23 +383,29 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
 
   function stopRecording(): void {
     if (getPhase() !== 'listening') return;
-    const recorder = mediaRecorderRef.current;
     stopTimer();
     setBusyText('Transcribing…');
     setUiPhase('processing');
 
-    if (recorder && recorder.state !== 'inactive') {
-      try {
-        recorder.stop();
-      } catch (stopError) {
-        console.error('[OpenWisper overlay] could not stop recorder:', stopError);
-        abortRecorder();
-        showError('Recording failed', 'The recording could not be finished. Please try again.');
-      }
-    } else {
-      abortRecorder();
+    const recording = pcmRef.current;
+    pcmRef.current = null;
+    analyserRef.current = null;
+    streamRef.current = null;
+    if (!recording) {
       showError('Recording failed', 'The recording ended before audio was captured. Please try again.');
+      return;
     }
+
+    const runId = runIdRef.current;
+    let samples: Float32Array;
+    try {
+      samples = recording.stop();
+    } catch (stopError) {
+      console.error('[OpenWisper overlay] could not finish recording:', stopError);
+      showError('Recording failed', 'The recording could not be finished. Please try again.');
+      return;
+    }
+    void handleCapturedSamples(samples, runId);
   }
 
   function decline(): void {
@@ -491,104 +436,132 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     if (current === 'review' || current === 'fallback' || current === 'error') decline();
   }
 
-  async function handleRecorderStop(runId: number): Promise<void> {
-    const recorder = mediaRecorderRef.current;
-    const chunks = chunksRef.current.slice();
-    const mimeType = recorder?.mimeType || chunks[0]?.type || 'audio/webm';
-
-    detachRecorder();
-    stopTimer();
-    releaseStream();
-
+  async function handleCapturedSamples(samples: Float32Array, runId: number): Promise<void> {
     if (runId !== runIdRef.current || getPhase() !== 'processing') return;
-
-    const blob = new Blob(chunks, { type: mimeType });
-    if (!blob.size) {
+    if (!samples.length) {
       showError('No audio captured', 'Click the bubble, speak, then press Stop.');
       return;
     }
-
-    try {
-      const decoded = await blobToMono16k(blob);
-      if (runId !== runIdRef.current) return;
-      if (decoded.durationSec < 0.35) {
-        showError('That was too short', 'Click the bubble, say a sentence, then press Stop.');
-        return;
-      }
-      await runTranscription(decoded.samples, runId);
-    } catch (decodeError) {
-      console.error('[OpenWisper overlay] recording decode failed:', decodeError);
-      if (runId === runIdRef.current) showError('Audio not readable', describeAudioError(decodeError));
+    if (samples.length / 16000 < 0.35) {
+      showError('That was too short', 'Click the bubble, say a sentence, then press Stop.');
+      return;
     }
+    await runTranscription(samples, runId);
   }
 
   async function runTranscription(samples: Float32Array, runId: number): Promise<void> {
     setBusyText('Transcribing…');
     const prefsAtStart = readPrefs();
-    const model = MODELS[prefsAtStart.modelId];
     const client = getClient();
+    const order: ModelId[] = prefsAtStart.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
 
-    try {
-      const transcript = await client.transcribe(samples, model.repo, model.language, {
-        onStage: (stage) => {
-          if (runId !== runIdRef.current) return;
-          if (stage === 'download') {
-            setBusyText((previous) =>
-              previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
-            );
-          } else if (stage === 'load') {
-            setBusyText('Loading the speech model…');
-          } else {
-            setBusyText('Transcribing…');
-          }
-        },
-        onProgress: (progress) => {
-          if (runId !== runIdRef.current) return;
-          setBusyText(`Downloading the speech model… ${progress}%`);
-        },
-      });
+    let cleaned = '';
+    let lastError = '';
 
+    // Try the chosen model first. If it returns nothing (or fails), try the other
+    // small model once before reporting that no speech was found.
+    for (let index = 0; index < order.length; index += 1) {
       if (runId !== runIdRef.current) return;
-
-      const cleaned = sanitizeTranscript(transcript);
-      if (!cleaned) {
-        showError('No speech found', 'Try again a little closer to the microphone.');
-        return;
-      }
-
-      const style = readPrefs().style;
-      const styled = applyStyle(cleaned, style) || cleaned;
-
-      // Keep every dictation in the local clipboard history, even if it is declined.
-      reviewOriginalRef.current = styled;
-      reviewHistoryIdRef.current = null;
+      const model = MODELS[order[index]];
+      setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
       try {
-        if (typeof api.addHistory === 'function') {
-          const item = await api.addHistory(styled);
-          if (item && typeof item.id === 'string') reviewHistoryIdRef.current = item.id;
-        }
-      } catch {
-        // History is best-effort; the review can continue without it.
+        const transcript = await client.transcribe(samples, model.repo, model.language, {
+          onStage: (stage) => {
+            if (runId !== runIdRef.current) return;
+            if (stage === 'download') {
+              setBusyText((previous) =>
+                previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
+              );
+            } else if (stage === 'load') {
+              setBusyText('Loading the speech model…');
+            } else {
+              setBusyText('Transcribing…');
+            }
+          },
+          onProgress: (progress) => {
+            if (runId !== runIdRef.current) return;
+            setBusyText(`Downloading the speech model… ${progress}%`);
+          },
+        });
+        if (runId !== runIdRef.current) return;
+        cleaned = sanitizeTranscript(transcript);
+        if (cleaned) break;
+        lastError = '';
+      } catch (transcribeError) {
+        console.error('[OpenWisper overlay] transcription failed:', transcribeError);
+        lastError =
+          transcribeError instanceof Error ? transcribeError.message : 'Please try again.';
       }
-      if (runId !== runIdRef.current) return;
-
-      setReviewText(styled);
-      setBusyText('Transcribing…');
-      setUiPhase('review');
-    } catch (transcribeError) {
-      console.error('[OpenWisper overlay] transcription failed:', transcribeError);
-      if (runId !== runIdRef.current) return;
-      showError(
-        'Transcription failed',
-        transcribeError instanceof Error ? transcribeError.message : 'Please try again.',
-      );
     }
+
+    if (runId !== runIdRef.current) return;
+
+    if (!cleaned) {
+      if (lastError) {
+        showError('Transcription failed', lastError);
+      } else {
+        showError('No speech found', 'Try again a little closer to the microphone.');
+      }
+      return;
+    }
+
+    const style = readPrefs().style;
+    const styled = applyStyle(cleaned, style) || cleaned;
+
+    // Keep every dictation in the local clipboard history, even if it is declined.
+    reviewOriginalRef.current = styled;
+    reviewHistoryIdRef.current = null;
+    try {
+      if (typeof api.addHistory === 'function') {
+        const item = await api.addHistory(styled);
+        if (item && typeof item.id === 'string') reviewHistoryIdRef.current = item.id;
+      }
+    } catch {
+      // History is best-effort; the review can continue without it.
+    }
+    if (runId !== runIdRef.current) return;
+
+    setReviewText(styled);
+    setBusyText('Transcribing…');
+    setUiPhase('review');
   }
 
   async function confirmInsert(): Promise<void> {
     if (getPhase() !== 'review') return;
     const text = reviewText;
     if (!text.trim()) return;
+
+    if (api.platform === 'android') {
+      // Android cannot type into other apps here. Copy the text and finish.
+      if (text !== reviewOriginalRef.current && reviewHistoryIdRef.current) {
+        try {
+          if (typeof api.updateHistory === 'function') {
+            await api.updateHistory(reviewHistoryIdRef.current, text);
+          }
+        } catch {
+          // The original transcript stays in the history.
+        }
+      }
+      try {
+        const copied = await api.copyText(text);
+        if (!copied) {
+          showError('Copy failed', 'The text is kept here. Try Copy once more.');
+          return;
+        }
+      } catch {
+        showError('Copy failed', 'The text is kept here. Try Copy once more.');
+        return;
+      }
+      setUiPhase('success');
+      successTimerRef.current = window.setTimeout(() => {
+        successTimerRef.current = null;
+        if (getPhase() === 'success') {
+          clearReview();
+          setUiPhase('idle');
+        }
+      }, 900);
+      return;
+    }
 
     setUiPhase('inserting');
 
@@ -729,6 +702,68 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
+  function clearLongPress(): void {
+    const state = dragRef.current;
+    if (state && state.timer !== null) {
+      window.clearTimeout(state.timer);
+      state.timer = null;
+    }
+  }
+
+  function onBubblePointerDown(event: ReactPointerEvent<HTMLButtonElement>): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.currentTarget;
+    try {
+      target.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional.
+    }
+    clearLongPress();
+    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: null };
+    if (api.platform === 'android') {
+      dragRef.current.timer = window.setTimeout(() => {
+        const current = dragRef.current;
+        if (!current) return;
+        current.timer = null;
+        ignoreClickUntilRef.current = Date.now() + 500;
+        openSettings('main');
+      }, 550);
+    }
+  }
+
+  function onBubblePointerMove(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const state = dragRef.current;
+    if (!state || state.id !== event.pointerId) return;
+    if (!api.moveBubble) return;
+    const dx = event.clientX - state.x;
+    const dy = event.clientY - state.y;
+    if (Math.hypot(dx, dy) < 6) return;
+    if (state.timer !== null) {
+      window.clearTimeout(state.timer);
+      state.timer = null;
+    }
+    ignoreClickUntilRef.current = Date.now() + 500;
+    api.moveBubble(dx, dy);
+    state.x = event.clientX;
+    state.y = event.clientY;
+  }
+
+  function onBubblePointerUp(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const state = dragRef.current;
+    if (state && state.id === event.pointerId) clearLongPress();
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture was not set.
+    }
+    dragRef.current = null;
+  }
+
+  function onBubbleClick(): void {
+    if (Date.now() < ignoreClickUntilRef.current) return;
+    beginFlow();
+  }
+
   commandHandlerRef.current = (command) => {
     if (command === 'start') {
       if (settingsSection) closeSettings();
@@ -769,14 +804,22 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       <div className="overlay-root root-bubble" style={style}>
         <button
           type="button"
-          className="bubble"
-          onClick={beginFlow}
+          className={`bubble${api.moveBubble ? ' is-draggable' : ''}`}
+          onClick={onBubbleClick}
+          onPointerDown={onBubblePointerDown}
+          onPointerMove={onBubblePointerMove}
+          onPointerUp={onBubblePointerUp}
+          onPointerCancel={onBubblePointerUp}
           onContextMenu={(event) => {
             event.preventDefault();
             openSettings('main');
           }}
           aria-label="Start voice dictation"
-          title={`Dictate (${shortcutLabel})`}
+          title={
+            api.platform === 'android'
+              ? 'Tap to talk. Drag to move. Hold for settings.'
+              : `Dictate (${shortcutLabel})`
+          }
         >
           <Icon name="mic" size={Math.round(bubbleSize * 0.42)} />
         </button>
@@ -968,7 +1011,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   onClick={() => void confirmInsert()}
                   disabled={!reviewText.trim()}
                 >
-                  Confirm
+                  {api.platform === 'android' ? 'Copy' : 'Confirm'}
                 </button>
               </div>
             </>
@@ -1121,7 +1164,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
             <span className="success-mark" aria-hidden="true">
               <Icon name="check" size={18} />
             </span>
-            <p className="bar-label">Inserted</p>
+            <p className="bar-label">{api.platform === 'android' ? 'Copied' : 'Inserted'}</p>
           </>
         )}
       </section>

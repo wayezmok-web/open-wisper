@@ -28,6 +28,12 @@ declare global {
     at: number;
   }
 
+  interface BubbleState {
+    overlay: boolean;
+    running: boolean;
+    mic: boolean;
+  }
+
   interface UpdateInfo {
     ok: boolean;
     current: string;
@@ -75,6 +81,11 @@ declare global {
     openUpdate: (url: string) => Promise<boolean>;
     openStudio: () => void;
     hide: () => void;
+    moveBubble?: (dx: number, dy: number) => void;
+    getBubbleState?: () => Promise<BubbleState>;
+    startBubble?: () => Promise<BubbleState>;
+    stopBubble?: () => Promise<BubbleState>;
+    openBubbleSettings?: () => void;
   }
 
   interface Window {

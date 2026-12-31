@@ -1,0 +1,165 @@
+package app.openwisper.mobile;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.UUID;
+
+/** Shared settings and clipboard history for the app WebView and the bubble WebView. */
+final class OverlayStore {
+    private static final String PREFS = "openwisper_store";
+    private static final String KEY_BUBBLE_SIZE = "bubble_size";
+    private static final String KEY_BUBBLE_OPACITY = "bubble_opacity";
+    private static final String KEY_AUTO_UPDATE = "auto_update";
+    private static final String KEY_BUBBLE_X = "bubble_x";
+    private static final String KEY_BUBBLE_Y = "bubble_y";
+    private static final String KEY_HISTORY = "history";
+    private static final int HISTORY_LIMIT = 500;
+
+    static final int DEFAULT_BUBBLE_SIZE = 52;
+    static final float DEFAULT_BUBBLE_OPACITY = 0.92f;
+
+    private OverlayStore() {}
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static int bubbleSize(Context context) {
+        int value = prefs(context).getInt(KEY_BUBBLE_SIZE, DEFAULT_BUBBLE_SIZE);
+        return Math.max(44, Math.min(72, value));
+    }
+
+    static float bubbleOpacity(Context context) {
+        float value = prefs(context).getFloat(KEY_BUBBLE_OPACITY, DEFAULT_BUBBLE_OPACITY);
+        return Math.max(0.4f, Math.min(1f, value));
+    }
+
+    static boolean autoUpdate(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_UPDATE, true);
+    }
+
+    static JSONObject settingsJson(Context context) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("bubbleSize", bubbleSize(context));
+            out.put("bubbleOpacity", (double) bubbleOpacity(context));
+            out.put("autoUpdate", autoUpdate(context));
+            out.put("historyCount", history(context).length());
+        } catch (JSONException ignored) {
+            // These keys cannot fail.
+        }
+        return out;
+    }
+
+    static JSONObject applySettings(Context context, String patchJson) {
+        if (patchJson != null && !patchJson.isEmpty()) {
+            try {
+                JSONObject patch = new JSONObject(patchJson);
+                SharedPreferences.Editor editor = prefs(context).edit();
+                if (patch.has("bubbleSize")) {
+                    int size = patch.optInt("bubbleSize", bubbleSize(context));
+                    editor.putInt(KEY_BUBBLE_SIZE, Math.max(44, Math.min(72, size)));
+                }
+                if (patch.has("bubbleOpacity")) {
+                    double opacity = patch.optDouble("bubbleOpacity", bubbleOpacity(context));
+                    if (!Double.isNaN(opacity)) {
+                        editor.putFloat(KEY_BUBBLE_OPACITY, (float) Math.max(0.4, Math.min(1.0, opacity)));
+                    }
+                }
+                if (patch.has("autoUpdate")) {
+                    editor.putBoolean(KEY_AUTO_UPDATE, patch.optBoolean("autoUpdate", true));
+                }
+                editor.apply();
+            } catch (JSONException ignored) {
+                // Ignore a bad patch and return the stored settings.
+            }
+        }
+        return settingsJson(context);
+    }
+
+    static JSONArray history(Context context) {
+        String raw = prefs(context).getString(KEY_HISTORY, null);
+        if (raw == null || raw.isEmpty()) return new JSONArray();
+        try {
+            JSONArray parsed = new JSONArray(raw);
+            JSONArray clean = new JSONArray();
+            for (int i = 0; i < parsed.length() && clean.length() < HISTORY_LIMIT; i++) {
+                JSONObject item = parsed.optJSONObject(i);
+                if (item == null) continue;
+                String text = item.optString("text", "");
+                if (text.trim().isEmpty()) continue;
+                clean.put(item);
+            }
+            return clean;
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    private static void saveHistory(Context context, JSONArray items) {
+        prefs(context).edit().putString(KEY_HISTORY, items.toString()).apply();
+    }
+
+    static JSONObject addHistory(Context context, String rawText) {
+        String text = rawText == null ? "" : rawText.trim();
+        if (text.isEmpty()) return null;
+        JSONArray items = history(context);
+        JSONObject item = new JSONObject();
+        try {
+            item.put("id", System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6));
+            item.put("text", text);
+            item.put("at", System.currentTimeMillis());
+            JSONArray next = new JSONArray();
+            next.put(item);
+            for (int i = 0; i < items.length() && next.length() < HISTORY_LIMIT; i++) {
+                next.put(items.opt(i));
+            }
+            saveHistory(context, next);
+            return item;
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    static boolean updateHistory(Context context, String id, String rawText) {
+        String text = rawText == null ? "" : rawText.trim();
+        if (id == null || text.isEmpty()) return false;
+        JSONArray items = history(context);
+        boolean changed = false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id", ""))) {
+                try {
+                    item.put("text", text);
+                    changed = true;
+                } catch (JSONException ignored) {
+                    // Keep the old text.
+                }
+            }
+        }
+        if (changed) saveHistory(context, items);
+        return changed;
+    }
+
+    static boolean clearHistory(Context context) {
+        saveHistory(context, new JSONArray());
+        return true;
+    }
+
+    static void saveBubblePosition(Context context, int xDp, int yDp) {
+        prefs(context).edit().putInt(KEY_BUBBLE_X, xDp).putInt(KEY_BUBBLE_Y, yDp).apply();
+    }
+
+    static int savedBubbleX(Context context, int fallback) {
+        return prefs(context).getInt(KEY_BUBBLE_X, fallback);
+    }
+
+    static int savedBubbleY(Context context, int fallback) {
+        return prefs(context).getInt(KEY_BUBBLE_Y, fallback);
+    }
+}

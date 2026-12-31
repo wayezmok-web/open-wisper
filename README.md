@@ -1,6 +1,6 @@
 # OpenWisper
 
-OpenWisper is a free voice-dictation app. It runs as a full desktop app on Windows, macOS and Linux, and as an Android app. The desktop app has a small window with only two things: your settings and a clipboard list of every text you have dictated. A floating microphone bubble sits outside the app, on top of other windows.
+OpenWisper is a free voice-dictation app. It runs as a full desktop app on Windows, macOS and Linux, and as an Android app. The desktop app has a small window with only two things: your settings and a clipboard list of every text you have dictated. A floating microphone bubble sits outside the app, on top of other windows. On Android, a floating bubble sits over other apps and can be dragged anywhere.
 
 The speech models run on your device. Audio is not sent to a server. It needs no account and no API key.
 
@@ -17,6 +17,18 @@ The bubble is its own window. It is separate from the app window, stays on top o
 
 The bubble is placed just below the focused field, aligned to its right edge. If there is no room below, it goes above the field. It always stays inside the visible screen. Closing or minimizing the app window does not stop the bubble; the tray icon keeps the app running.
 
+## The floating bubble on Android
+
+In the Android app, tap **Show floating bubble** in Settings. Android asks for two permissions: display over other apps, and the microphone. The bubble then stays on top of all apps.
+
+- Drag the bubble to move it. The app remembers its place.
+- Tap the bubble to talk, then press Stop when you finish.
+- Edit the text and tap **Copy**. Then paste it into the app you are using.
+- Hold the bubble to open its settings: size, opacity, auto-update, clipboard history and updates.
+- Tap **Hide floating bubble** in the app to close the bubble.
+
+The bubble downloads the speech model once (about 27 MB). The bubble and the app share one clipboard history.
+
 ## The app window
 
 The main window opens at start and contains only:
@@ -28,7 +40,7 @@ The same settings are also in the bubble sheet: right-click the bubble, or use t
 
 - **Update** checks the latest GitHub release and opens its page when a newer version is available.
 - **Auto-update** checks once at start-up and shows the Download link when a newer version exists.
-- Settings and clipboard history are saved in the Electron user-data folder. In the browser and Android app they use local storage.
+- Settings and clipboard history are saved in the Electron user-data folder on desktop, in shared storage on Android, and in local storage in the browser.
 - The app uses the small English model (about 27 MB) and clean text style by default. The model downloads once.
 
 ## Screenshots
@@ -57,7 +69,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Linux: `.AppImage` and `.deb`
 - Android: `.apk`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.2.0_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.3.0_amd64.deb`.
 
 ## Linux requirements
 
@@ -133,9 +145,9 @@ Or build an APK for Android 8 or newer with Node.js 24, JDK 21 and Android SDK 3
 npm run android:apk
 ```
 
-The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window plus the microphone button. The floating bubble is desktop only.
+The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Hold the bubble for its settings, drag it to move it, and tap it to talk.
 
-The APK has app version 1.2.0 and Android version code 2. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret.
+The APK has app version 1.3.0 and Android version code 3. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret.
 
 ## Permissions for auto-paste
 
@@ -149,8 +161,10 @@ The APK has app version 1.2.0 and Android version code 2. Android builds use the
 - Text insertion needs the original X11 window. On Wayland or when the window is closed, approved text goes to the clipboard with a notice.
 - The update button and the auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
 - The Windows and macOS builds are not code-signed yet, so the system may show a warning on first start.
-- The Android app and the browser page do not include the floating bubble workflow yet.
-- The browser and Android app copy the text to the clipboard on Copy; they cannot insert into other apps.
+- The floating bubble is not in the browser page. On Android it needs permission to display over other apps.
+- The browser and Android app copy text to the clipboard; they cannot insert text into other apps. On Android, tap Copy in the review bar, then paste in your app.
+- Some Android phones stop overlay bubbles or hide them. The foreground notification keeps the bubble service alive while the bubble is on.
+- The Android bubble downloads the speech model once for itself (about 27 MB).
 
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for what was tested and what was not.
 

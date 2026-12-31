@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icons';
 import { Waveform } from './Waveform';
-import { blobToMono16k, describeAudioError } from '../lib/audio';
+import { startPcmRecording } from '../lib/pcmRecorder';
+import type { PcmRecording } from '../lib/pcmRecorder';
 import { applyStyle, sanitizeTranscript } from '../lib/cleanup';
 import type { CleanupMode } from '../lib/cleanup';
 import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
@@ -13,12 +14,6 @@ type Phase = 'idle' | 'prompt' | 'requesting' | 'recording' | 'processing' | 're
 
 const PREFS_KEY = 'localflow.prefs.v1';
 const MIC_KEY = 'openwisper.micAllowed.v1';
-const MIME_CANDIDATES = [
-  'audio/webm;codecs=opus',
-  'audio/webm',
-  'audio/mp4',
-  'audio/ogg;codecs=opus',
-];
 
 function isCleanupMode(value: unknown): value is CleanupMode {
   return value === 'raw' || value === 'clean' || value === 'email' || value === 'bullets';
@@ -57,11 +52,6 @@ function setMicAllowedLocal(allowed: boolean): void {
   }
 }
 
-function pickMimeType(): string | undefined {
-  if (typeof MediaRecorder === 'undefined') return undefined;
-  return MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type));
-}
-
 function micError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone access is blocked.';
@@ -91,17 +81,17 @@ function fallbackCopy(value: string): void {
 }
 
 export function QuickRecorder() {
+  const api = typeof window !== 'undefined' ? window.localflowDesktop : undefined;
   const [phase, setPhase] = useState<Phase>('idle');
   const phaseRef = useRef<Phase>('idle');
   const [elapsedMs, setElapsedMs] = useState(0);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [busyText, setBusyText] = useState('Transcribing…');
   const [copied, setCopied] = useState(false);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  const pcmRef = useRef<PcmRecording | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const timerIdRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -127,25 +117,18 @@ export function QuickRecorder() {
 
   function releaseAudio(): void {
     stopTimer();
-    const recorder = mediaRecorderRef.current;
-    if (recorder) {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.onerror = null;
+    const recording = pcmRef.current;
+    pcmRef.current = null;
+    analyserRef.current = null;
+    if (recording) {
       try {
-        if (recorder.state !== 'inactive') recorder.stop();
+        recording.cancel();
       } catch {
         // The recorder may already be closed.
       }
     }
-    mediaRecorderRef.current = null;
-    chunksRef.current = [];
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    const context = audioCtxRef.current;
-    audioCtxRef.current = null;
-    analyserRef.current = null;
-    if (context) void context.close().catch(() => undefined);
   }
 
   function fail(message: string): void {
@@ -160,9 +143,67 @@ export function QuickRecorder() {
     releaseAudio();
     setText('');
     setError('');
+    setBusyText('Transcribing…');
     setCopied(false);
     setElapsedMs(0);
     setBothPhase('idle');
+  }
+
+  async function transcribeSamples(runId: number, samples: Float32Array): Promise<void> {
+    const prefs = readPrefs();
+    const order: ModelId[] = prefs.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
+    if (!clientRef.current) clientRef.current = new WhisperClient();
+    const client = clientRef.current;
+
+    let cleaned = '';
+    let lastError = '';
+
+    // Try the chosen model first. If it returns nothing (or fails), try the other
+    // small model once before reporting that no speech was found.
+    for (let index = 0; index < order.length; index += 1) {
+      if (runId !== runIdRef.current) return;
+      const model = MODELS[order[index]];
+      setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
+      try {
+        const transcript = await client.transcribe(samples, model.repo, model.language, {
+          onStage: (stage) => {
+            if (runId !== runIdRef.current) return;
+            if (stage === 'download') {
+              setBusyText((previous) =>
+                previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
+              );
+            } else if (stage === 'load') {
+              setBusyText('Loading the speech model…');
+            } else {
+              setBusyText('Transcribing…');
+            }
+          },
+          onProgress: (progress) => {
+            if (runId !== runIdRef.current) return;
+            setBusyText(`Downloading the speech model… ${progress}%`);
+          },
+        });
+        if (runId !== runIdRef.current) return;
+        cleaned = sanitizeTranscript(transcript);
+        if (cleaned) break;
+        lastError = '';
+      } catch (transcribeError) {
+        lastError = transcribeError instanceof Error ? transcribeError.message : 'Transcription failed.';
+      }
+    }
+
+    if (runId !== runIdRef.current) return;
+
+    if (!cleaned) {
+      fail(lastError || 'No speech was found.');
+      return;
+    }
+
+    const styled = applyStyle(cleaned, prefs.style) || cleaned;
+    setText(styled);
+    setBusyText('Transcribing…');
+    setBothPhase('review');
+    void addHistory(api, styled);
   }
 
   async function startRecording(): Promise<void> {
@@ -174,13 +215,10 @@ export function QuickRecorder() {
     setError('');
     setText('');
     setCopied(false);
+    setBusyText('Transcribing…');
     setBothPhase('requesting');
 
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === 'undefined'
-    ) {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       fail('This device cannot record audio here.');
       return;
     }
@@ -213,42 +251,14 @@ export function QuickRecorder() {
     setMicAllowedLocal(true);
 
     try {
-      const legacyWindow = window as unknown as { webkitAudioContext?: typeof AudioContext };
-      const AudioCtor = window.AudioContext ?? legacyWindow.webkitAudioContext;
-      if (AudioCtor) {
-        const context = new AudioCtor();
-        audioCtxRef.current = context;
-        if (context.state === 'suspended') {
-          try {
-            await context.resume();
-          } catch {
-            // The waveform stays quiet; recording still works.
-          }
-        }
-        const source = context.createMediaStreamSource(stream);
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.8;
-        source.connect(analyser);
-        analyserRef.current = analyser;
+      const recording = await startPcmRecording(stream);
+      if (runId !== runIdRef.current || getPhase() !== 'requesting') {
+        recording.cancel();
+        streamRef.current = null;
+        return;
       }
-
-      const mimeType = pickMimeType();
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      chunksRef.current = [];
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-      };
-      recorder.onerror = () => {
-        if (runId === runIdRef.current) fail('Recording stopped unexpectedly.');
-      };
-      recorder.onstop = () => {
-        void finishRecording(runId);
-      };
-
-      recorder.start(250);
+      pcmRef.current = recording;
+      analyserRef.current = recording.analyser;
       recStartRef.current = performance.now();
       setElapsedMs(0);
       if (timerIdRef.current !== null) window.clearInterval(timerIdRef.current);
@@ -263,80 +273,52 @@ export function QuickRecorder() {
 
   function stopRecording(): void {
     if (getPhase() !== 'recording') return;
-    const recorder = mediaRecorderRef.current;
-    if (!recorder || recorder.state === 'inactive') {
-      fail('No audio was captured.');
-      return;
-    }
     stopTimer();
+    setBusyText('Transcribing…');
     setBothPhase('processing');
-    try {
-      recorder.stop();
-    } catch {
-      fail('The recording could not be finished.');
-    }
-  }
 
-  async function finishRecording(runId: number): Promise<void> {
-    const recorder = mediaRecorderRef.current;
-    const chunks = chunksRef.current.slice();
-    const mimeType = recorder?.mimeType || chunks[0]?.type || 'audio/webm';
-    releaseAudio();
-
-    if (runId !== runIdRef.current || getPhase() !== 'processing') return;
-
-    const blob = new Blob(chunks, { type: mimeType });
-    if (!blob.size) {
+    const recording = pcmRef.current;
+    pcmRef.current = null;
+    analyserRef.current = null;
+    streamRef.current = null;
+    if (!recording) {
       fail('No audio was captured.');
       return;
     }
 
+    const runId = runIdRef.current;
     let samples: Float32Array;
     try {
-      const decoded = await blobToMono16k(blob);
-      if (decoded.durationSec < 0.35) {
-        if (runId === runIdRef.current) fail('That was too short.');
-        return;
-      }
-      samples = decoded.samples;
-    } catch (decodeError) {
-      if (runId === runIdRef.current) fail(describeAudioError(decodeError));
+      samples = recording.stop();
+    } catch {
+      fail('The recording could not be finished.');
       return;
     }
 
-    if (runId !== runIdRef.current || getPhase() !== 'processing') return;
-
-    const prefs = readPrefs();
-    const model = MODELS[prefs.modelId];
-    if (!clientRef.current) clientRef.current = new WhisperClient();
-    try {
-      const transcript = await clientRef.current.transcribe(samples, model.repo, model.language, {
-        onStage: () => undefined,
-        onProgress: () => undefined,
-      });
-      if (runId !== runIdRef.current) return;
-      const cleaned = sanitizeTranscript(transcript);
-      if (!cleaned) {
-        fail('No speech was found.');
-        return;
-      }
-      const styled = applyStyle(cleaned, prefs.style) || cleaned;
-      setText(styled);
-      setBothPhase('review');
-      void addHistory(undefined, styled);
-    } catch (transcribeError) {
-      if (runId === runIdRef.current) {
-        fail(transcribeError instanceof Error ? transcribeError.message : 'Transcription failed.');
-      }
+    if (runId !== runIdRef.current) return;
+    if (!samples.length) {
+      fail('No audio was captured.');
+      return;
     }
+    if (samples.length / 16000 < 0.35) {
+      fail('That was too short.');
+      return;
+    }
+    void transcribeSamples(runId, samples);
   }
 
   async function confirmAndCopy(): Promise<void> {
     const value = text.trim();
     if (!value) return;
     try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-      else fallbackCopy(text);
+      if (api?.copyText) {
+        const copiedOk = await api.copyText(text);
+        if (!copiedOk) throw new Error('Copy failed.');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        fallbackCopy(text);
+      }
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => {
@@ -432,7 +414,7 @@ export function QuickRecorder() {
         <div className="quick-card" role="status">
           <div className="quick-row">
             <span className="quick-spinner" aria-hidden="true" />
-            <p>Transcribing…</p>
+            <p>{busyText}</p>
             <button type="button" className="quick-icon-btn" onClick={close} aria-label="Cancel">
               <Icon name="x" size={15} />
             </button>
