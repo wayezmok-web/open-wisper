@@ -5,7 +5,7 @@ on:
     inputs:
       tag:
         description: Release tag
-        default: v1.7.5
+        default: v1.7.6
         required: true
   push:
     tags:
@@ -107,8 +107,8 @@ jobs:
           cp "$RUNNER_TEMP/ipa/OpenWisper-for-Apple.ipa" "OpenWisper-for-Apple.ipa"
       - name: Upload IPA to the release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHHUB_TOKEN }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OpenWisper $TAG" --notes "OpenWisper desktop app, Android app and Apple app." || true
-          gh release upload "$TAG" "OpenWisper-for-Apple.ipa" --clobber
+          gh release upload "$TAG" "OpenWisper-for-Apple.ipa" --clober
