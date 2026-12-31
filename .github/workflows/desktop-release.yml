@@ -5,7 +5,7 @@ on:
     inputs:
       tag:
         description: Release tag
-        default: v1.6.1
+        default: v1.7.0
         required: true
   push:
     tags:
@@ -79,4 +79,37 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OpenWisper $TAG" --notes "OpenWisper desktop app and Android app." || true
-          gh release upload "$TAG" release/OpenWisper.apk --clobber
+          cp release/OpenWisper.apk "release/OpenWisper for Android.apk"
+          gh release upload "$TAG" release/OpenWisper.apk "release/OpenWisper for Android.apk" --clobber
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Sync the iOS app
+        run: npx cap sync ios
+      - name: Build the unsigned iPhone and iPad app
+        run: |
+          cd ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/ios-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
+      - name: Pack the iPad and iPhone .ipa
+        run: |
+          APP="$RUNNER_TEMP/ios-build/Build/Products/Release-iphoneos/App.app"
+          rm -rf "$RUNNER_TEMP/ipa"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/OpenWisper.app"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "OpenWisper for Apple.ipa" Payload)
+          cp "$RUNNER_TEMP/ipa/OpenWisper for Apple.ipa" "OpenWisper for Apple.ipa"
+      - name: Upload IPA to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OpenWisper $TAG" --notes "OpenWisper desktop app, Android app and Apple app." || true
+          gh release upload "$TAG" "OpenWisper for Apple.ipa" --clobber
