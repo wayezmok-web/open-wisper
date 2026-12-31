@@ -702,8 +702,8 @@ export function SettingsPanel() {
                   ? 'Allow the microphone so the bubble can record your voice.'
                   : bubbleState.running
                     ? bubbleState.fieldWatch
-                      ? 'The bubble shows only while a text field has the cursor. It disappears when the text field closes. It also types your dictation into that field. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
-                      : 'The bubble floats over other apps. Turn on text field detection so it disappears when no text field is open, and so it can type your dictation into the text field.'
+                      ? 'The bubble shows only while the keyboard is open for a text field, like Wispr Flow. It disappears completely when the text field or keyboard closes. It also types your dictation into that field. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
+                      : 'The bubble stays hidden until text field detection is on. Turn on text field detection, then open a text field so the keyboard opens. The bubble then appears above the keyboard and types into the field.'
                     : 'Tap Show floating bubble. It then stays over other apps when you close this app.'}
             </p>
             {bubbleState.running && api?.openFieldWatcherSettings && (

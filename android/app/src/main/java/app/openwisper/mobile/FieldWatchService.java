@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -147,16 +148,65 @@ public class FieldWatchService extends AccessibilityService {
         BubbleService.onFieldState(false, false);
     }
 
-    /** Check the focused text field now and tell the bubble to show or hide. */
+    /**
+     * Decide whether the bubble should show. Like Wispr Flow, it shows only
+     * while the on-screen keyboard is open, except over password or numeric
+     * fields or inside our own app.
+     */
     private void evaluateNow() {
         if (!connected || instance != this) return;
-        AccessibilityNodeInfo node = focusedEditable();
-        boolean focused = node != null;
-        if (node != null) remember(node);
-        if (focused != lastFocused || !lastAvailable) {
-            lastFocused = focused;
+        boolean keyboard = isKeyboardVisible();
+        AccessibilityNodeInfo focus = focusedNode(true);
+        boolean blocked = false;
+        if (focus != null) {
+            AccessibilityNodeInfo usable = editable(focus, false);
+            if (usable != null) remember(usable);
+            blocked = isPrivateField(focus) || isNumeric(focus);
+        }
+        boolean show = keyboard && !blocked && !isOwnAppActive();
+        if (show != lastFocused || !lastAvailable) {
+            lastFocused = show;
             lastAvailable = true;
-            BubbleService.onFieldState(true, focused);
+            BubbleService.onFieldState(true, show);
+        }
+    }
+
+    /** True while the phone keyboard window is on screen. */
+    private boolean isKeyboardVisible() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null) return false;
+            for (AccessibilityWindowInfo window : windows) {
+                if (window == null) continue;
+                if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+                Rect bounds = new Rect();
+                window.getBoundsInScreen(bounds);
+                if (bounds.height() > 0) return true;
+            }
+        } catch (Exception ignored) {
+            // Some phones hide the window list from accessibility services.
+        }
+        return false;
+    }
+
+    /** True when OpenWisper itself is the app in front. */
+    private boolean isOwnAppActive() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            String pkg = root == null ? null : packageOf(root);
+            return pkg != null && pkg.equals(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Phone and number fields are not for dictation, like Wispr Flow. */
+    private boolean isNumeric(AccessibilityNodeInfo node) {
+        try {
+            int cls = node.getInputType() & InputType.TYPE_MASK_CLASS;
+            return cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -560,11 +610,11 @@ public class FieldWatchService extends AccessibilityService {
         return false;
     }
 
-    private AccessibilityNodeInfo editable(AccessibilityNodeInfo node) {
+    private AccessibilityNodeInfo editable(AccessibilityNodeInfo node, boolean allowPrivate) {
         if (node == null) return null;
         try {
             if (!node.isEnabled()) return null;
-            if (isPrivateField(node)) return null;
+            if (!allowPrivate && isPrivateField(node)) return null;
             String pkg = packageOf(node);
             if (pkg != null && pkg.equals(getPackageName())) return null;
             if (!looksEditable(node)) return null;
@@ -588,19 +638,21 @@ public class FieldWatchService extends AccessibilityService {
         }
     }
 
-    private AccessibilityNodeInfo findFocusedInTree(AccessibilityNodeInfo node, int depth, int[] budget) {
+    private AccessibilityNodeInfo findFocusedInTree(
+        AccessibilityNodeInfo node, int depth, int[] budget, boolean allowPrivate
+    ) {
         if (node == null || depth > 14 || budget[0] <= 0) return null;
         budget[0] -= 1;
         try {
             if (node.isFocused()) {
-                AccessibilityNodeInfo found = editable(node);
+                AccessibilityNodeInfo found = editable(node, allowPrivate);
                 if (found != null) return found;
             }
             int count = Math.min(node.getChildCount(), 40);
             for (int i = 0; i < count && budget[0] > 0; i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child == null) continue;
-                AccessibilityNodeInfo found = findFocusedInTree(child, depth + 1, budget);
+                AccessibilityNodeInfo found = findFocusedInTree(child, depth + 1, budget, allowPrivate);
                 if (found != null) return found;
             }
         } catch (Exception ignored) {
@@ -615,8 +667,17 @@ public class FieldWatchService extends AccessibilityService {
      * editable node inside each window. The keyboard and our bubble are skipped.
      */
     private AccessibilityNodeInfo focusedEditable() {
+        return focusedNode(false);
+    }
+
+    /**
+     * The input field that has focus in another app. Checks the input focus
+     * first, then every app window, and finally looks for a focused editable
+     * node inside each window. The keyboard and our bubble are skipped.
+     */
+    private AccessibilityNodeInfo focusedNode(boolean allowPrivate) {
         try {
-            AccessibilityNodeInfo found = editable(findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+            AccessibilityNodeInfo found = editable(findFocus(AccessibilityNodeInfo.FOCUS_INPUT), allowPrivate);
             if (found != null) return found;
         } catch (Exception ignored) {
             // Fall through to the window check.
@@ -635,7 +696,9 @@ public class FieldWatchService extends AccessibilityService {
                 if (root == null) continue;
                 String pkg = packageOf(root);
                 if (pkg != null && pkg.equals(getPackageName())) continue;
-                AccessibilityNodeInfo found = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+                AccessibilityNodeInfo found = editable(
+                    root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT), allowPrivate
+                );
                 if (found != null) return found;
             }
             for (AccessibilityWindowInfo window : windows) {
@@ -649,7 +712,7 @@ public class FieldWatchService extends AccessibilityService {
                 if (root == null) continue;
                 String pkg = packageOf(root);
                 if (pkg != null && pkg.equals(getPackageName())) continue;
-                AccessibilityNodeInfo found = findFocusedInTree(root, 0, new int[]{240});
+                AccessibilityNodeInfo found = findFocusedInTree(root, 0, new int[]{240}, allowPrivate);
                 if (found != null) return found;
             }
         } catch (Exception ignored) {
@@ -674,7 +737,7 @@ public class FieldWatchService extends AccessibilityService {
             // Node is gone.
         }
         if (!alive) return null;
-        AccessibilityNodeInfo checked = editable(saved);
+        AccessibilityNodeInfo checked = editable(saved, false);
         if (checked == null) return null;
         String pkg = packageOf(saved);
         if (pkg == null || targetPkg == null || !pkg.equals(targetPkg)) return null;

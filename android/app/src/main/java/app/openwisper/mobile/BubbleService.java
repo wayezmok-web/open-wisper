@@ -490,11 +490,15 @@ public class BubbleService extends Service {
         }
     }
 
-    /** Show only when a text field is open (or while recording or a panel is open). */
+    /**
+     * Show the bubble only while the keyboard is open over a text field
+     * (or while recording or a panel is open). Text field detection must be
+     * on. Without it, the bubble stays hidden and cannot type into fields.
+     */
     private boolean shouldShowOverlay() {
-        if (fieldWatchAvailable && "bubble".equals(currentView)) {
+        if ("bubble".equals(currentView)) {
             boolean idle = currentPhase == null || "idle".equals(currentPhase);
-            if (idle && !fieldFocused) return false;
+            if (idle) return fieldWatchAvailable && fieldFocused;
         }
         return true;
     }

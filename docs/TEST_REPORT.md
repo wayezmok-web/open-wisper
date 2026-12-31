@@ -153,3 +153,21 @@ Date: 31 December 2026
   - Local APK `release/OpenWisper-for-Android.apk`: 14,954,869 bytes, SHA-256 `3c5bdf927be2653842997a89e2a5eb4da14c35ddefeb81a486deecd7968bd3a0`, versionName 1.7.4, versionCode 12. Dex has `BROWSER_APPS` and `insertTextBlocking`; built studio JS has the Restricted setting note; built overlay JS has the Turn on text field detection button.
   - Browser test on the dev server with a mocked Android bridge (insertText returns copied, needsPermission true) and mocked Groq replies: recording sent `Hello Chrome.` to native insertText, the fallback box showed the copy message and the Turn on text field detection button, and tapping that button called `openFieldWatcherSettings` once and closed the box.
 - Not tested on a real Android phone: Chrome address bar, Chrome web search box, Google search app and other browsers. The new window scan and direct-set fallback were not run on a device here. Enabling Accessibility, the bubble hiding when the field closes, and reopening the bubble were not tested on a device either.
+- Release v1.7.4 (run 53018752100): all six jobs passed (Linux, Windows, Android, iOS, macOS desktop).
+  - Assets present: `OpenWisper-for-Android.apk` (14,954,865 bytes, SHA-256 `60f1401c2186356d87d1a9ab339db4e310cd09c3e1ad49f37d46c11c18bdac5d`), `OpenWisper-for-Apple.ipa` (8,666,578 bytes, SHA-256 `1a915016e77300ec55e85db2da27ff3f852b72798f33b1330cbc5b7ca413ef6c`), `OpenWisper-1.7.4.AppImage` (134,178,415 bytes), `open-wisper_1.7.4_amd64.deb` (107,310,192 bytes), `OpenWisper.Setup.1.7.4.exe` (126,735,232 bytes), `OpenWisper-1.7.4-arm64.dmg` (128,906,331 bytes) and `OpenWisper-1.7.4-arm64-mac.zip` (125,033,761 bytes). There is one Android file and one Apple file on the release.
+  - Downloaded release APK: versionName 1.7.4, versionCode 12, built overlay JS has the Turn on text field detection button and built studio JS has the Restricted setting note. The APK hash matched the release digest.
+  - Downloaded release IPA: archive holds `Payload/OpenWisper.app`, Info.plist has version 1.7.4, no `_CodeSignature` folder (unsigned).
+  - The release APK was not installed or run on a phone here.
+
+## Version 1.7.5
+
+- Bubble visibility now matches Wispr Flow:
+  - `FieldWatchService.evaluateNow` shows the bubble only when the phone keyboard window is on screen, the app in front is not OpenWisper, and the focused field is not a password or phone/number field. If the keyboard is open but the app's field cannot be read (for example some browser pages), the bubble still shows above the keyboard.
+  - `isKeyboardVisible` checks the bounds of every input-method window. `isOwnAppActive` checks the active window package. `isNumeric` checks the number and phone input classes. The focused-field check also returns password fields (`focusedNode(true)`) so they can block the bubble without being used as an insert target.
+  - `BubbleService.shouldShowOverlay` now hides the idle bubble unless text field detection is on and the watcher says to show. While text field detection is off, the bubble stays hidden instead of floating over all apps. Recording, processing and open panels still show the bubble.
+  - The settings note says the bubble shows only while the keyboard is open for a text field, like Wispr Flow.
+- Version bumped to 1.7.5 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.5 / versionCode 13, iOS MARKETING_VERSION 1.7.5 / CURRENT_PROJECT_VERSION 13, and the release workflow default tag.
+- Checks:
+  - `npm run build` exit 0 at version 1.7.5, `npx cap sync android` exit 0, `npm run android:apk` exit 0.
+  - Local APK `release/OpenWisper-for-Android.apk`: 14,955,389 bytes, SHA-256 `78f69dcf579f75d40b00c92cc6230e563bbea9da301836eed2756362bedcb8b7`, versionName 1.7.5, versionCode 13. Dex has `isKeyboardVisible` and `isOwnAppActive`; built studio JS has the new visibility note.
+- Not tested on a real Android phone: bubble hiding when the keyboard closes, bubble showing above the keyboard for Chrome and Google search, staying hidden over password and number fields, and staying hidden inside OpenWisper. The keyboard-window rule was not run on a device here.
