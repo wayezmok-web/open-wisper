@@ -258,10 +258,32 @@ export function QuickRecorder() {
     }
 
     const styled = applyStyle(cleaned, prefs.style) || cleaned;
-    setText(styled);
-    setBusyText('Transcribing…');
-    setBothPhase('review');
     void addHistory(api, styled);
+    await deliverToClipboard(styled, runId);
+  }
+
+  // Put the text straight in the clipboard. No review box opens.
+  async function deliverToClipboard(value: string, runId: number): Promise<void> {
+    const textValue = value.trim();
+    if (!textValue) {
+      fail('There is no text to copy.');
+      return;
+    }
+    try {
+      if (api?.copyText) {
+        const copiedOk = await api.copyText(textValue);
+        if (!copiedOk) throw new Error('Copy failed.');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textValue);
+      } else {
+        fallbackCopy(textValue);
+      }
+    } catch {
+      if (runId === runIdRef.current) fail('Copy failed. The text is saved in the clipboard list.');
+      return;
+    }
+    if (runId !== runIdRef.current) return;
+    close();
   }
 
   async function startRecording(): Promise<void> {

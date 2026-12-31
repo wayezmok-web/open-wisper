@@ -613,9 +613,67 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
     if (runId !== runIdRef.current) return;
 
-    setReviewText(styled);
-    setBusyText('Transcribing…');
-    setUiPhase('review');
+    await deliverText(styled, runId);
+  }
+
+  // Send the text straight to the app or the clipboard. No review box opens.
+  async function deliverText(text: string, runId: number): Promise<void> {
+    if (api.platform === 'android') {
+      try {
+        const copied = await api.copyText(text);
+        if (!copied) {
+          showError('Copy failed', 'The text is kept in the clipboard history. Try again.');
+          return;
+        }
+      } catch {
+        showError('Copy failed', 'The text is kept in the clipboard history. Try again.');
+        return;
+      }
+      if (runId !== runIdRef.current) return;
+      setReviewText(text);
+      setUiPhase('success');
+      successTimerRef.current = window.setTimeout(() => {
+        successTimerRef.current = null;
+        if (getPhase() === 'success') {
+          clearReview();
+          setUiPhase('idle');
+        }
+      }, 900);
+      return;
+    }
+
+    setUiPhase('inserting');
+    let result: InsertTextResult;
+    try {
+      result = await api.insertText(text);
+    } catch (insertError) {
+      console.error('[OpenWisper overlay] insert request failed:', insertError);
+      result = {
+        ok: false,
+        inserted: false,
+        copied: true,
+        message: 'The text could not be inserted. It is copied so you can paste it.',
+      };
+    }
+    if (runId !== runIdRef.current || getPhase() !== 'inserting') return;
+
+    if (result.inserted) {
+      setReviewText(text);
+      setUiPhase('success');
+      successTimerRef.current = window.setTimeout(() => {
+        successTimerRef.current = null;
+        if (getPhase() === 'success') {
+          clearReview();
+          setUiPhase('idle');
+        }
+      }, 900);
+    } else {
+      setFallback({
+        text,
+        message: result.message || 'The text is copied. Paste it with your paste shortcut.',
+      });
+      setUiPhase('fallback');
+    }
   }
 
   async function confirmInsert(): Promise<void> {

@@ -10,9 +10,9 @@ The bubble is its own window. It is separate from the app window, stays on top o
 
 1. Click inside a supported text field. A small glass microphone bubble appears next to the field. It hides again when the field loses focus.
 2. Click the bubble. The first time, OpenWisper asks **Use the microphone?** and you press **Allow**.
-3. The bubble expands into a horizontal audio bar. Speak. The waveform follows your real microphone input and the timer counts up.
+3. The bubble expands into a horizontal audio bar. Speak. The copper waveform wiggles with your real microphone input and the timer counts up.
 4. Press **Stop**. The bar shows the transcription progress.
-5. Review the editable text. **Confirm** puts the text into the open text field or text file. On Windows and macOS the bubble does not take focus, so it pastes into the app you used last. **Decline** discards it and leaves the field unchanged.
+5. The text goes straight into the open text field or text file. No review box opens. On Windows and macOS the bubble does not take focus, so it pastes into the app you used last.
 6. If the original window is gone or auto-paste fails, the text is copied to the clipboard and stays on screen so you can paste it yourself.
 
 The bubble is placed just below the focused field, aligned to its right edge. If there is no room below, it goes above the field. It always stays inside the visible screen. Closing or minimizing the app window does not stop the bubble; the tray icon keeps the app running.
@@ -22,8 +22,7 @@ The bubble is placed just below the focused field, aligned to its right edge. If
 In the Android app, tap **Show floating bubble** in Settings. Android asks for two permissions: display over other apps, and the microphone. The bubble then stays on top of all apps.
 
 - Drag the bubble to move it. The app remembers its place.
-- Tap the bubble to talk, then press Stop when you finish.
-- Edit the text and tap **Copy**. Then paste it into the app you are using.
+- Tap the bubble to talk, then press Stop when you finish. The text goes straight to the clipboard. No review box opens. Then paste it into the app you are using.
 - The bubble is a square with rounded corners, like an Apple app icon. It has no shadow and no box behind it. The Android window is clipped to the same rounded shape, and the page uses a transparent software layer so no black square shows.
 - Tap the small gear on the bubble to open its settings: size, opacity, language, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings. The opacity slider changes the bubble window opacity.
 - If the bubble disappears when you close the app, tap **Allow background use** in the app. Then allow battery use without limits for OpenWisper in your phone settings.
@@ -54,7 +53,6 @@ The same settings are also in the bubble sheet: right-click the bubble, or use t
 
 ![Bubble](docs/screenshots/bubble.png)
 ![Listening bar](docs/screenshots/listening-bar.png)
-![Review](docs/screenshots/review.png)
 ![Settings](docs/screenshots/settings.png)
 
 *Overlay views rendered from the built overlay UI in a headless browser test harness with a mocked desktop bridge.*
@@ -81,7 +79,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Android: `OpenWisper.for.Android.apk` (also `OpenWisper.apk`). The file name uses dots because GitHub replaces spaces in asset names.
 - iPhone and iPad: `OpenWisper.for.Apple.ipa`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.0_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.1_amd64.deb`.
 
 The Apple `.ipa` is not signed. iPhone and iPad do not install an unsigned app by themselves. To run it, sign it with your Apple ID through Xcode, AltStore or Sideloadly. The iOS app has the settings, microphone and clipboard screen. Apple does not allow a floating bubble over other apps, so the floating bubble is only on the desktop and Android.
 
@@ -95,7 +93,7 @@ sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core xdotool
 
 - Password fields are ignored. The helper reads only the focused role, state and rectangle, never the text.
 - On X11, `xdotool` also brings the original window back to the front before pasting.
-- On Wayland, bringing back the original window and auto-paste are not supported. Confirmed text falls back to the clipboard.
+- On Wayland, bringing back the original window and auto-paste are not supported. The text falls back to the clipboard.
 - Some apps do not expose their text fields through AT-SPI, for example some Electron apps, terminals, and apps without accessibility enabled. Those fields are not detected.
 - On Windows and macOS the text-field watcher is not implemented yet. The shortcut shows the bubble at the screen edge, and insertion uses the clipboard fallback.
 
@@ -181,7 +179,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper.apk` and `release/OpenWisper for Android.apk`. The release page shows the second copy as `OpenWisper.for.Android.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.7.0 and Android version code 8. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.7.1 and Android version code 9. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ### iPhone and iPad app
 
@@ -206,7 +204,7 @@ Then open `ios/App/App.xcodeproj` in Xcode on a Mac. Set your team for signing a
 - The update button and the auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
 - The Windows and macOS builds are not code-signed yet, so the system may show a warning on first start.
 - The floating bubble is not in the browser page. On Android it needs permission to display over other apps.
-- The browser and Android app copy text to the clipboard; they cannot insert text into other apps. On Android, tap Copy in the review bar, then paste in your app.
+- The browser and Android app copy text straight to the clipboard after Stop; they cannot insert text into other apps. On Android, paste it in your app.
 - The Apple `.ipa` is not signed. Sign it with your Apple ID before you install it. The floating bubble is not available on iPhone and iPad because Apple does not allow apps to draw over other apps.
 - Some Android phones stop overlay bubbles when you close an app. OpenWisper asks for background use. Allow background use and battery use without limits in your phone settings to keep the bubble on.
 - The Android bubble downloads the local speech model once for itself (about 27 MB) when no Groq key is saved.

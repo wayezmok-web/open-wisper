@@ -76,21 +76,23 @@ export function Waveform({ phase, analyserRef, levelSource }: WaveformProps) {
             const b = frequencyData[Math.min(usable - 1, bin + 1)] ?? a;
             const c = frequencyData[Math.min(usable - 1, bin + 2)] ?? a;
             const average = (a + b + c) / 3 / 255;
-            value = Math.pow(average, 1.35) * 2.1;
+            value = Math.pow(average, 1.25) * 3.1;
           } else if (levelSourceRef.current) {
             const level = Math.max(0, Math.min(1, Number(levelSourceRef.current()) || 0));
-            value = Math.min(1, level * 3.2) * (0.35 + 0.65 * idle);
+            value = Math.min(1, level * 4.4) * (0.45 + 0.55 * idle);
           }
-          target = Math.max(0.05, Math.min(1, value));
-          color = '#FF744B';
-          smoothing = 0.34;
+          // A small moving ripple keeps the bar alive between loud moments.
+          const ripple =
+            (Math.sin(time * 0.007 + index * 0.7) * 0.5 + 0.5) *
+            (Math.sin(time * 0.0041 - index * 0.31 + 0.8) * 0.5 + 0.5);
+          target = Math.max(0.06, Math.min(1, value + ripple * 0.16));
+          smoothing = 0.46;
         } else if (phase === 'processing') {
           const wave =
-            (Math.sin(time * 0.004 + index * 0.42) * 0.5 + 0.5) *
-            (Math.sin(time * 0.0026 - index * 0.23 + 1.3) * 0.5 + 0.5);
-          target = 0.1 + 0.42 * wave * idle * 1.8;
-          color = 'rgba(242, 209, 132, 0.88)';
-          smoothing = 0.16;
+            (Math.sin(time * 0.005 + index * 0.42) * 0.5 + 0.5) *
+            (Math.sin(time * 0.0032 - index * 0.23 + 1.3) * 0.5 + 0.5);
+          target = 0.12 + 0.5 * wave * idle * 1.9;
+          smoothing = 0.22;
         } else if (phase === 'requesting') {
           const shimmer = Math.sin(time * 0.005 - index * 0.35) * 0.5 + 0.5;
           target = 0.06 + 0.16 * shimmer * idle;
@@ -99,10 +101,21 @@ export function Waveform({ phase, analyserRef, levelSource }: WaveformProps) {
         }
 
         levelsRef.current[index] += (target - levelsRef.current[index]) * smoothing;
-        const barHeight = Math.max(3, levelsRef.current[index] * (height - 14));
+        const level = Math.max(0, Math.min(1, levelsRef.current[index]));
+        const barHeight = Math.max(3, level * (height - 14));
         const x = index * (barWidth + gap);
         const y = middle - barHeight / 2;
         const radius = Math.min(barWidth / 2, 4);
+
+        if (phase === 'recording') {
+          // Copper tone: deep copper at the base, light copper on tall bars.
+          const red = Math.round(181 + 67 * level);
+          const green = Math.round(103 + 57 * level);
+          const blue = Math.round(63 + 49 * level);
+          color = `rgb(${red}, ${green}, ${blue})`;
+        } else if (phase === 'processing') {
+          color = `rgba(232, 138, 92, ${(0.55 + 0.4 * level).toFixed(3)})`;
+        }
 
         context!.fillStyle = color;
         context!.beginPath();
