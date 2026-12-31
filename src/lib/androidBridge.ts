@@ -25,6 +25,7 @@ interface AndroidNative {
   startBubble?: () => string;
   stopBubble?: () => string;
   openBubbleSettings?: () => void;
+  requestBatteryExemption?: () => void;
 }
 
 declare global {
@@ -121,9 +122,11 @@ function parseBubbleState(raw: string | undefined): BubbleState {
       overlay: Boolean(parsed.overlay),
       running: Boolean(parsed.running),
       mic: Boolean(parsed.mic),
+      battery: Boolean(parsed.battery),
+      enabled: Boolean(parsed.enabled),
     };
   } catch {
-    return { overlay: false, running: false, mic: false };
+    return { overlay: false, running: false, mic: false, battery: true, enabled: false };
   }
 }
 
@@ -194,6 +197,11 @@ export function installAndroidBridge(): void {
     openBubbleSettings: native.openBubbleSettings
       ? () => {
           safeCall(() => native.openBubbleSettings!());
+        }
+      : undefined,
+    requestBatteryExemption: native.requestBatteryExemption
+      ? () => {
+          safeCall(() => native.requestBatteryExemption!());
         }
       : undefined,
   };

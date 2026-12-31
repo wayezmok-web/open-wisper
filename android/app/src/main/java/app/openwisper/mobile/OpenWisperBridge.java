@@ -6,8 +6,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -33,12 +35,20 @@ public class OpenWisperBridge {
             == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean ignoringBattery() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        PowerManager manager = (PowerManager) context().getSystemService(Context.POWER_SERVICE);
+        return manager != null && manager.isIgnoringBatteryOptimizations(context().getPackageName());
+    }
+
     private JSONObject state() {
         JSONObject out = new JSONObject();
         try {
             out.put("overlay", Settings.canDrawOverlays(activity));
             out.put("running", BubbleService.isRunning());
             out.put("mic", hasMic());
+            out.put("battery", ignoringBattery());
+            out.put("enabled", OverlayStore.bubbleEnabled(activity));
         } catch (Exception ignored) {
             // Keep the stored values below.
         }
@@ -120,23 +130,31 @@ public class OpenWisperBridge {
 
     @JavascriptInterface
     public void openBubbleSettings() {
+        new Handler(Looper.getMainLooper()).post(activity::openOverlaySettings);
+    }
+
+    @JavascriptInterface
+    public void requestBatteryExemption() {
         new Handler(Looper.getMainLooper()).post(() -> {
             try {
-                Intent intent = new Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + activity.getPackageName())
-                );
+                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + activity.getPackageName()));
                 activity.startActivity(intent);
-            } catch (Exception ignored) {
-                // Some systems do not have this screen.
+            } catch (Exception e) {
+                try {
+                    activity.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception ignored) {
+                    // Some systems do not have this screen.
+                }
             }
         });
     }
 
     @JavascriptInterface
     public String startBubble() {
+        OverlayStore.setBubbleEnabled(activity, true);
         if (!Settings.canDrawOverlays(activity)) {
-            openBubbleSettings();
+            activity.runOnUiThread(activity::openOverlaySettings);
             return state().toString();
         }
         activity.runOnUiThread(() -> activity.requestStartBubble(MainActivity.REQUEST_START_BUBBLE));
@@ -145,6 +163,7 @@ public class OpenWisperBridge {
 
     @JavascriptInterface
     public String stopBubble() {
+        OverlayStore.setBubbleEnabled(activity, false);
         new Handler(Looper.getMainLooper()).post(() -> {
             try {
                 activity.stopService(new Intent(activity, BubbleService.class));

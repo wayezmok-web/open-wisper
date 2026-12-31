@@ -16,6 +16,7 @@ export type IconName =
   | 'infinity'
   | 'cloud-off'
   | 'audio'
+  | 'settings'
   | 'arrow-down'
   | 'arrow-right';
 
@@ -103,6 +104,12 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M12 4v16" />
       <path d="m5.5 13.5 6.5 6.5 6.5-6.5" />
+    </>
+  ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7" />
     </>
   ),
   'arrow-right': (

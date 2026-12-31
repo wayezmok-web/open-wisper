@@ -727,7 +727,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
         current.timer = null;
         ignoreClickUntilRef.current = Date.now() + 500;
         openSettings('main');
-      }, 550);
+      }, 420);
     }
   }
 
@@ -817,12 +817,26 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
           aria-label="Start voice dictation"
           title={
             api.platform === 'android'
-              ? 'Tap to talk. Drag to move. Hold for settings.'
+              ? 'Tap to talk. Drag to move. Tap the gear for settings.'
               : `Dictate (${shortcutLabel})`
           }
         >
           <Icon name="mic" size={Math.round(bubbleSize * 0.42)} />
         </button>
+        {api.platform === 'android' && api.moveBubble && (
+          <button
+            type="button"
+            className="bubble-gear"
+            onClick={(event) => {
+              event.stopPropagation();
+              openSettings('main');
+            }}
+            aria-label="Bubble settings"
+            title="Settings"
+          >
+            <Icon name="settings" size={12} />
+          </button>
+        )}
       </div>
     );
   }

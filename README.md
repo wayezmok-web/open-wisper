@@ -24,10 +24,11 @@ In the Android app, tap **Show floating bubble** in Settings. Android asks for t
 - Drag the bubble to move it. The app remembers its place.
 - Tap the bubble to talk, then press Stop when you finish.
 - Edit the text and tap **Copy**. Then paste it into the app you are using.
-- Hold the bubble to open its settings: size, opacity, auto-update, clipboard history and updates.
+- Tap the small gear on the bubble to open its settings: size, opacity, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings.
+- If the bubble disappears when you close the app, tap **Allow background use** in the app. Then allow battery use without limits for OpenWisper in your phone settings.
 - Tap **Hide floating bubble** in the app to close the bubble.
 
-The bubble downloads the speech model once (about 27 MB). The bubble and the app share one clipboard history.
+The bubble starts again when you open the app. It also starts after a phone restart if you left it on. The bubble downloads the speech model once (about 27 MB). The bubble and the app share one clipboard history.
 
 ## The app window
 
@@ -69,7 +70,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Linux: `.AppImage` and `.deb`
 - Android: `.apk`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.3.0_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.4.0_amd64.deb`.
 
 ## Linux requirements
 
@@ -145,9 +146,9 @@ Or build an APK for Android 8 or newer with Node.js 24, JDK 21 and Android SDK 3
 npm run android:apk
 ```
 
-The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Hold the bubble for its settings, drag it to move it, and tap it to talk.
+The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.3.0 and Android version code 3. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret.
+The APK has app version 1.4.0 and Android version code 4. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret.
 
 ## Permissions for auto-paste
 
@@ -163,7 +164,7 @@ The APK has app version 1.3.0 and Android version code 3. Android builds use the
 - The Windows and macOS builds are not code-signed yet, so the system may show a warning on first start.
 - The floating bubble is not in the browser page. On Android it needs permission to display over other apps.
 - The browser and Android app copy text to the clipboard; they cannot insert text into other apps. On Android, tap Copy in the review bar, then paste in your app.
-- Some Android phones stop overlay bubbles or hide them. The foreground notification keeps the bubble service alive while the bubble is on.
+- Some Android phones stop overlay bubbles when you close an app. OpenWisper asks for background use. Allow background use and battery use without limits in your phone settings to keep the bubble on.
 - The Android bubble downloads the speech model once for itself (about 27 MB).
 
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for what was tested and what was not.

@@ -152,11 +152,18 @@ export function SettingsPanel() {
     setBubbleBusy(true);
     try {
       setBubbleState(await api.startBubble());
+      window.setTimeout(() => {
+        void refreshBubble();
+      }, 700);
     } catch {
       // Keep the last state.
     } finally {
       setBubbleBusy(false);
     }
+  }
+
+  function allowBackground(): void {
+    api?.requestBatteryExemption?.();
   }
 
   async function stopBubble(): Promise<void> {
@@ -229,13 +236,26 @@ export function SettingsPanel() {
                 Show floating bubble
               </button>
             )}
+            {bubbleState.running && bubbleState.battery === false && (
+              <button type="button" className="btn" onClick={allowBackground}>
+                Allow background use
+              </button>
+            )}
             <p className="settings-note">
               {!bubbleState.overlay
-                ? 'Allow display over other apps for OpenWisper, then come back and tap Show floating bubble.'
+                ? 'Allow display over other apps for OpenWisper. Android then asks for the microphone.'
                 : !bubbleState.mic
-                  ? 'Tap Show floating bubble and allow the microphone, so the bubble can record.'
-                  : 'The bubble floats over other apps. Drag it anywhere. Tap it to talk. Hold it for settings.'}
+                  ? 'Allow the microphone so the bubble can record your voice.'
+                  : bubbleState.running
+                    ? 'The bubble floats over other apps and starts again when you open this app. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
+                    : 'Tap Show floating bubble. It then stays over other apps when you close this app.'}
             </p>
+            {bubbleState.running && bubbleState.battery === false && (
+              <p className="settings-note">
+                If the bubble disappears after you close this app, tap Allow background use. Also
+                allow battery use without limits for OpenWisper in your phone settings.
+              </p>
+            )}
           </div>
         )}
 

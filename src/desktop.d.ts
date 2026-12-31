@@ -32,6 +32,8 @@ declare global {
     overlay: boolean;
     running: boolean;
     mic: boolean;
+    battery?: boolean;
+    enabled?: boolean;
   }
 
   interface UpdateInfo {
@@ -86,6 +88,7 @@ declare global {
     startBubble?: () => Promise<BubbleState>;
     stopBubble?: () => Promise<BubbleState>;
     openBubbleSettings?: () => void;
+    requestBatteryExemption?: () => void;
   }
 
   interface Window {

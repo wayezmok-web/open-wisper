@@ -3,15 +3,18 @@ package app.openwisper.mobile;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     static final int REQUEST_START_BUBBLE = 4601;
 
-    private boolean pendingStartBubble = false;
+    private boolean pendingStartOnResume = false;
+    private boolean firstResume = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -22,9 +25,30 @@ public class MainActivity extends BridgeActivity {
         BridgeHub.registerApp(getBridge().getWebView());
     }
 
+    private boolean hasMic() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    void openOverlaySettings() {
+        pendingStartOnResume = true;
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getPackageName())
+            );
+            startActivity(intent);
+        } catch (Exception ignored) {
+            // Some systems do not have this screen.
+        }
+    }
+
     void requestStartBubble(int requestCode) {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pendingStartBubble = true;
+        OverlayStore.setBubbleEnabled(this, true);
+        if (!Settings.canDrawOverlays(this)) {
+            openOverlaySettings();
+            return;
+        }
+        if (!hasMic()) {
             String[] permissions = Build.VERSION.SDK_INT >= 33
                 ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
                 : new String[]{Manifest.permission.RECORD_AUDIO};
@@ -38,7 +62,6 @@ public class MainActivity extends BridgeActivity {
         try {
             startForegroundService(new Intent(this, BubbleService.class));
         } catch (Exception e) {
-            pendingStartBubble = false;
             BridgeHub.settingsChanged(null);
         }
     }
@@ -47,14 +70,25 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         BridgeHub.settingsChanged(null);
+        boolean returning = pendingStartOnResume;
+        boolean launching = firstResume;
+        pendingStartOnResume = false;
+        firstResume = false;
+        boolean ready = OverlayStore.bubbleEnabled(this)
+            && Settings.canDrawOverlays(this)
+            && !BubbleService.isRunning();
+        if (returning && ready) {
+            requestStartBubble(REQUEST_START_BUBBLE);
+        } else if (launching && ready && hasMic()) {
+            requestStartBubble(REQUEST_START_BUBBLE);
+        }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_START_BUBBLE) {
-            pendingStartBubble = false;
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (hasMic()) {
                 startBubbleService();
             }
             BridgeHub.settingsChanged(null);

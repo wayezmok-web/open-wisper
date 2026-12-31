@@ -10,28 +10,31 @@ Date: 31 December 2026
 
 ## Passed
 
-- `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.3.0.
+- `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.4.0.
 - `python3 scripts/atspi-context.py` on this VM prints `{"supported":false,"reason":"atspi-unavailable"}` and exits 0.
-- Main process harness (Node, fake Electron, `shots/bubble-main-harness.cjs`): passed at version 1.3.0 (bubble bounds, permissions, settings, auto-update, history, insert target restore, fallback, cleanup).
-- App window in the preview browser (desktop mock bridge): 2 sliders (Size, Opacity), version v1.3.0, shortcut label, clipboard entries, no quick recorder button.
-- App window in the preview browser (Android mock bridge, `window.localflowAndroid`):
-  - Settings shows Floating bubble Off, a Show floating bubble button, Size 60 px and Opacity 85% sliders, version v1.3.0, Clipboard (1).
-  - Pressing Show floating bubble calls `startBubble` and the button changes to Hide floating bubble.
+- Main process harness (Node, fake Electron, `shots/bubble-main-harness.cjs`): passed at version 1.4.0 (bubble bounds, permissions, settings, auto-update, history, insert target restore, fallback, cleanup).
+- App window in the preview browser (desktop mock bridge): 2 sliders (Size, Opacity), version v1.4.0, shortcut label, clipboard entries, no quick recorder button.
+- App window in the preview browser (Android mock bridge, `window.localflowAndroid`, bubble stopped):
+  - Settings shows Floating bubble Off, a Show floating bubble button, Size 60 px and Opacity 85% sliders, version v1.4.0, Clipboard (1).
+  - Pressing Show floating bubble calls `startBubble` and the button changes to Hide floating bubble when the service is running.
+- App window in the preview browser (Android mock bridge, bubble running, battery exemption not granted):
+  - Settings shows Floating bubble On, a Hide floating bubble button and an Allow background use button.
+  - Pressing Allow background use calls `requestBatteryExemption`.
+  - The note says the bubble starts again when you open the app, and tells the user to allow background use if the bubble disappears after closing the app.
 - Overlay page in the preview browser (Android mock bridge):
-  - The bubble renders at 56 px with the `is-draggable` class.
+  - The bubble renders with the `is-draggable` class.
+  - A small gear button sits at the top-right of the bubble (22 px, label Bubble settings).
+  - Tapping the gear opens the bubble settings sheet (phase settings / settings) with the Size slider.
   - A pointer drag sends `moveBubble` deltas that sum to -60, -40 and does not start a recording.
   - Tapping the bubble after the drag shows the Use the microphone? bar and sends phase permission / bar.
   - Cancel returns to the bubble.
-  - Holding the bubble for 550 ms opens the settings sheet (phase settings / settings) with Size, Opacity, Auto-update, Clipboard and Update.
-- Android APK (local build, `npm run android:apk`, after the last native and page fixes): `release/OpenWisper.apk`, SHA-256 `023f3ad7080da45807470cad862bc0b96a3789d712fa07b77802be7870c174ba`.
-- Android APK from the release workflow (run 52902518695, commit bc1c5b4), uploaded to release v1.3.0: `OpenWisper.apk`, 14,921,855 bytes, SHA-256 `85e8066fd7c54e7d9bf9b40afaf21b38ca8b05763ed14000d08f82061d45acbf`.
-  - Manifest: versionName 1.3.0, versionCode 3, targetSdkVersion 37.
-  - Permissions include SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS and RECORD_AUDIO.
+  - Holding the bubble for 420 ms opens the settings sheet (phase settings / settings).
+- Android APK (local build, `npm run android:apk`, after the last native and page fixes): `release/OpenWisper.apk`, SHA-256 `69b45f9c46f7054c5eababe3d0be6df64ed005feeea8adc978e3294863543bb8`.
+  - Manifest: versionName 1.4.0, versionCode 4.
+  - Permissions include SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, RECEIVE_BOOT_COMPLETED and REQUEST_IGNORE_BATTERY_OPTIMIZATIONS.
   - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone (0x80).
-  - Signing certificate SHA-256 `D6:3A:C2:13:AA:76:2A:16:AD:CD:4F:62:E9:44:16:94:0B:4B:14:07:CF:DD:7C:8B:40:85:10:4E:B0:D8:DC:89`, the same cert as the v1.0.0 APK.
-  - Contains `assets/public/overlay.html`, `assets/public/assets/androidBridge-*.js`, `overlay-*.js` and `studio-*.js`.
+  - Receiver `app.openwisper.mobile.BubbleBootReceiver` for BOOT_COMPLETED.
   - The APK is not installed or run on a device or emulator.
-- Release v1.3.0 has the AppImage, deb, exe, dmg, mac zip and APK assets. The release is the latest release.
 
 ## Not tested here
 
@@ -40,7 +43,8 @@ Date: 31 December 2026
 - Real AT-SPI focus detection on GNOME, KDE, X11 or Wayland, and real xdotool focus restore plus paste into other apps.
 - Real microphone input, raw PCM capture in a browser or Android WebView, real speech models, and CPU/RAM use.
 - Windows and macOS installers and behavior (the text-field watcher is not implemented there).
-- Android runtime permission dialogs, the display-over-other-apps screen, the foreground service, the overlay WebView, the overlay window, touch dragging on a phone, the Android keyboard in review, and the bubble service notification.
+- Android runtime permission dialogs, the display-over-other-apps screen, the battery optimization dialog, the foreground service, the overlay WebView, the overlay window, touch dragging on a phone, the gear and settings sheet on a phone, the Android keyboard in review, and the bubble service notification.
+- Starting the bubble again when the app opens, keeping it alive after the app is closed, and starting it after a phone restart.
 - Android microphone capture inside the overlay WebView and the speech model cache in the overlay WebView.
 - Update checks against the real GitHub Releases API from the Electron main process or the Android WebView.
 - Android bubble on ChromeOS.
@@ -55,5 +59,5 @@ Date: 31 December 2026
 - The Windows and macOS builds are not code-signed.
 - The Android APK is debug signed with the public key in `android/openwisper-debug.keystore`. The fixed key keeps the app signature the same so new APKs install over older copies.
 - The Android bubble copies text to the clipboard. It cannot type into other apps.
-- The Android bubble needs permission to display over other apps. Some phone makers block or stop such bubbles; the foreground notification keeps the service alive while the bubble is on.
+- The Android bubble needs permission to display over other apps. Some phone makers stop such bubbles when you close an app; tap Allow background use and allow battery use without limits for OpenWisper to keep the bubble on.
 - The Android bubble downloads the speech model once for itself (about 27 MB), separate from the app copy.

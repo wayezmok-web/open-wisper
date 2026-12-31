@@ -17,6 +17,7 @@ final class OverlayStore {
     private static final String KEY_AUTO_UPDATE = "auto_update";
     private static final String KEY_BUBBLE_X = "bubble_x";
     private static final String KEY_BUBBLE_Y = "bubble_y";
+    private static final String KEY_BUBBLE_ENABLED = "bubble_enabled";
     private static final String KEY_HISTORY = "history";
     private static final int HISTORY_LIMIT = 500;
 
@@ -153,6 +154,14 @@ final class OverlayStore {
 
     static void saveBubblePosition(Context context, int xDp, int yDp) {
         prefs(context).edit().putInt(KEY_BUBBLE_X, xDp).putInt(KEY_BUBBLE_Y, yDp).apply();
+    }
+
+    static boolean bubbleEnabled(Context context) {
+        return prefs(context).getBoolean(KEY_BUBBLE_ENABLED, true);
+    }
+
+    static void setBubbleEnabled(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_BUBBLE_ENABLED, enabled).apply();
     }
 
     static int savedBubbleX(Context context, int fallback) {

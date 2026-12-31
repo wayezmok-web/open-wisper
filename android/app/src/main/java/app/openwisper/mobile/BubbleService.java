@@ -101,14 +101,31 @@ public class BubbleService extends Service {
             }
         }
         running = true;
+        BridgeHub.settingsChanged(null);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!OverlayStore.bubbleEnabled(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (webView == null) {
             mainHandler.post(this::createOverlay);
         }
         return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        if (OverlayStore.bubbleEnabled(this) && !running) {
+            try {
+                startForegroundService(new Intent(this, BubbleService.class));
+            } catch (Exception ignored) {
+                // The bubble starts again when the app opens.
+            }
+        }
     }
 
     @Override
@@ -164,7 +181,7 @@ public class BubbleService extends Service {
         return new Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_bubble)
             .setContentTitle("OpenWisper bubble is on")
-            .setContentText("Drag the bubble anywhere. Tap to talk. Hold for settings.")
+            .setContentText("Tap to talk. Drag to move. Tap the gear for settings.")
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build();
