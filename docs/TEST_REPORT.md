@@ -201,3 +201,21 @@ Date: 31 December 2026
   - Downloaded release APK: versionName 1.7.7, versionCode 15. The APK hash matched the release digest.
   - Downloaded release IPA: `Info.plist` has bundle id `app.openwisper.mobile`, version 1.7.7, build 15 and `NSMicrophoneUsageDescription`. The app binary contains `OpenWisperNativePlugin`, `OpenWisperNative`, `AVAudioRecorder` and `requestRecordPermission`. The packed web files contain the iOS bridge code (`Paste it into your text field`). The archive has no `_CodeSignature` folder, so it is unsigned.
 - Not tested here: the IPA was not installed or opened on an iPhone or iPad. The native recorder, permission prompt, clipboard copy, link opening and settings storage on a real Apple device were not run. The release APK was not installed or run on a phone.
+
+
+## Version 1.7.8
+
+- Version bumped to 1.7.8 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.8 / versionCode 16, iOS MARKETING_VERSION 1.7.8 / CURRENT_PROJECT_VERSION 16, and the release workflow default tag.
+- Android bubble visibility fix (Android only; Apple app is unchanged for this):
+  - `FieldWatchService` now hides the bubble when no editable field has focus, when the keyboard closes, over password and number fields, and inside the OpenWisper app. It keeps the bubble visible while recording or while a settings panel is open.
+  - The bubble is removed from the window manager entirely when hidden, not just made transparent.
+- Settings split into Simple and Professional tabs in `SettingsPanel.tsx`. The Hindi script toggle was removed from the settings UI and README.
+- Checks:
+  - `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.7.8.
+  - `npx cap sync ios`: exit 0 and copied the web files to `ios/App/App/public`.
+  - Local Android build: `cd android && ./gradlew assembleDebug` exit 0, APK `app-debug.apk` (11,052,578 bytes).
+  - Release v1.7.8 (run 53055919650): all jobs passed (Linux, Windows, macOS desktop, Android, iOS).
+  - Assets present: `OpenWisper-for-Android.apk` (14,956,349 bytes), `OpenWisper-for-Apple.ipa` (8,700,270 bytes), `OpenWisper-1.7.8.AppImage`, `open-wisper_1.7.8_amd64.deb`, `OpenWisper.Setup.1.7.8.exe`, `OpenWisper-1.7.8-arm64.dmg`, `OpenWisper-1.7.8-arm64-mac.zip`. One Android file and one Apple file are on the release.
+  - Downloaded release APK: built from origin main with `android/app/build.gradle` versionName 1.7.8 / versionCode 16.
+  - Downloaded release IPA: archive holds `Payload/OpenWisper.app` with `Info.plist` bundle id `app.openwisper.mobile`, version 1.7.8, build 16 and `NSMicrophoneUsageDescription`. The archive has no `_CodeSignature` folder, so it is unsigned.
+- Not tested here: the bubble hide/show behavior on a real Android phone, the Simple/Professional settings tabs in a browser, and the IPA on a real Apple device.
