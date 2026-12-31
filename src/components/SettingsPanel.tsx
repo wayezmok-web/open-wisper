@@ -215,7 +215,8 @@ export function SettingsPanel() {
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => api?.openBubbleSettings?.()}
+                onClick={() => void startBubble()}
+                disabled={bubbleBusy}
               >
                 Allow display over other apps
               </button>
