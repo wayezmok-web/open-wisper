@@ -171,3 +171,14 @@ Date: 31 December 2026
   - `npm run build` exit 0 at version 1.7.5, `npx cap sync android` exit 0, `npm run android:apk` exit 0.
   - Local APK `release/OpenWisper-for-Android.apk`: 14,955,389 bytes, SHA-256 `78f69dcf579f75d40b00c92cc6230e563bbea9da301836eed2756362bedcb8b7`, versionName 1.7.5, versionCode 13. Dex has `isKeyboardVisible` and `isOwnAppActive`; built studio JS has the new visibility note.
 - Not tested on a real Android phone: bubble hiding when the keyboard closes, bubble showing above the keyboard for Chrome and Google search, staying hidden over password and number fields, and staying hidden inside OpenWisper. The keyboard-window rule was not run on a device here.
+- Release v1.7.5: all jobs passed (Linux, Windows, Android, iOS, macOS desktop). Assets present: `OpenWisper-for-Android.apk` (14,955,381 bytes, SHA-256 `81d1916db96c718c35e15fd5b738236f7100c40e411ba00b7ac16e7affa860cb`), `OpenWisper-for-Apple.ipa`, `OpenWisper-1.7.5.AppImage`, `open-wisper_1.7.5_amd64.deb`, `OpenWisper.Setup.1.7.5.exe`, `OpenWisper-1.7.5-arm64.dmg` and `OpenWisper-1.7.5-arm64-mac.zip`. One Android file and one Apple file are on the release.
+  - Downloaded release APK: versionName 1.7.5, versionCode 13, built studio JS has the keyboard visibility note. The APK hash matched the release digest. The APK was not installed or run on a phone here.
+
+## Version 1.7.6
+
+- Bubble visibility is stricter, like Wispr Flow:
+  - `FieldWatchService.evaluateNow` now also needs a focused editable text field (`hasField`). If the keyboard is open but no text field has focus (a screen with a sticky or leftover keyboard, or a focused non-text control), the bubble stays hidden and is removed from the screen.
+  - The rest of the v1.7.5 rule is unchanged: the keyboard must be visible, the field must not be a password or number/phone field, and the app in front must not be OpenWisper. Recording, processing and open panels still show the bubble.
+  - The settings note now says the bubble disappears when no text field has focus or the keyboard closes.
+- Version bumped to 1.7.6 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.6 / versionCode 14, iOS MARKETING_VERSION 1.7.6 / CURRENT_PROJECT_VERSION 14, and the release workflow default tag.
+- Not tested on a real Android phone: the bubble hiding on a screen with a keyboard but no text field, and all other on-device visibility and typing behaviour.

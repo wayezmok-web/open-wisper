@@ -150,20 +150,25 @@ public class FieldWatchService extends AccessibilityService {
 
     /**
      * Decide whether the bubble should show. Like Wispr Flow, it shows only
-     * while the on-screen keyboard is open, except over password or numeric
-     * fields or inside our own app.
+     * while the on-screen keyboard is open over a text field. It stays hidden
+     * when no text field has focus, over password or numeric fields, and
+     * inside our own app.
      */
     private void evaluateNow() {
         if (!connected || instance != this) return;
         boolean keyboard = isKeyboardVisible();
         AccessibilityNodeInfo focus = focusedNode(true);
+        boolean hasField = false;
         boolean blocked = false;
         if (focus != null) {
             AccessibilityNodeInfo usable = editable(focus, false);
-            if (usable != null) remember(usable);
+            if (usable != null) {
+                remember(usable);
+                hasField = true;
+            }
             blocked = isPrivateField(focus) || isNumeric(focus);
         }
-        boolean show = keyboard && !blocked && !isOwnAppActive();
+        boolean show = keyboard && hasField && !blocked && !isOwnAppActive();
         if (show != lastFocused || !lastAvailable) {
             lastFocused = show;
             lastAvailable = true;
