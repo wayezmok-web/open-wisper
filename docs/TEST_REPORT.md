@@ -10,13 +10,14 @@ Date: 31 December 2026
 
 ## Passed
 
-- `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.6.0.
+- `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.6.1.
 - `python3 scripts/atspi-context.py` on this VM prints `{"supported":false,"reason":"atspi-unavailable"}` and exits 0.
-- Main process harness (Node, fake Electron, `shots/bubble-main-harness.cjs`): passed at version 1.6.0 (bubble bounds, permissions, settings, auto-update, history, insert target restore, fallback, cleanup).
+- Main process harness (Node, fake Electron, `shots/bubble-main-harness.cjs`): passed at version 1.6.0; the main process code is unchanged in 1.6.1.
 - App window and overlay page in the preview browser (Android mock bridge) at version v1.6.0, with a mocked native recorder that returns 1.5 s of 16-bit PCM:
   - The app settings panel shows **Turn off OpenWisper** with the note Stops the floating bubble and closes the app. Tapping it calls `turnOff`.
   - The bubble settings sheet shows **Turn off**. Tapping it calls `turnOff`.
   - Tapping the bubble starts the Android native recorder (`startNativeRecording`), then Stop calls `stopNativeRecording`. The decoded PCM was trimmed and normalized, sent to a mocked Groq endpoint, and the review box showed the transcript. This checks the JavaScript bridge path for the native recorder only. It does not run Android `AudioRecord` on a phone.
+- Version 1.6.1 bubble changes checked in the built overlay CSS and in the APK assets: `.bubble` has no outer `box-shadow` and uses `backdrop-filter: none`; only inset shadows remain. `BubbleService.java` sets `params.alpha` from `bubbleOpacity` for the bubble window and 1 for the panels; the page sets `--bubble-opacity` to 1 on Android so the native window alpha is the only opacity. The real Android window alpha was not observed.
 - Cross-origin check from the VM: an OPTIONS preflight to `https://api.groq.com/openai/v1/audio/transcriptions` with `Origin: https://appassets.androidplatform.net` and `Access-Control-Request-Headers: authorization` returned 204 with `access-control-allow-origin: *`.
 - App window in the preview browser (Android mock bridge) at version v1.5.0:
   - Settings shows Groq speech Off (local model), a password input for the Groq API key, Save key and Get a free key.
@@ -31,15 +32,15 @@ Date: 31 December 2026
   - A pointer drag sends `moveBubble` deltas that sum to -60, -40 and does not start a recording.
   - Tapping the bubble after the drag shows the Use the microphone? bar.
   - Holding the bubble for 420 ms opens the settings sheet.
-- Android APK (local build, `npm run android:apk`): `release/OpenWisper.apk`, 14,932,227 bytes, SHA-256 `a3e2bb9f1ad13ce179925b69b114bb8a47eaac1924a450702b48258f9f4f1cfe`. Manifest versionName 1.6.0, versionCode 6. `classes6.dex` contains `NativeRecorder`, `startNativeRecording`, `stopNativeRecording`, `getNativeRecorderLevel`, `turnOff` and `closeIfOpen`. Page assets contain the Android bridge calls for the native recorder and turn off. Signing certificate SHA-256 `d63ac213aa762a16adcd4f62e94416940b4b1407cfdd7c8b4085104eb0d8dc89`.
-- Android APK from the release workflow (run 52981029634, attempt 2, commit 8d4fb941), uploaded to release v1.6.0: `OpenWisper.apk`, 14,932,219 bytes, SHA-256 `6328bf920034f4c01a7d0128964b65b1c129038e1bc96fbe08a8a45a1ab948e3`.
-  - Manifest: versionName 1.6.0, versionCode 6, targetSdkVersion 37.
+- Android APK (local build, `npm run android:apk`): `release/OpenWisper.apk`, 14,932,275 bytes, SHA-256 `39894d0a94e2fe45d7fdef8c9866379890aa3df4bc2e8306352851b4671d7683`. Manifest versionName 1.6.1, versionCode 7. The built overlay CSS has no outer bubble shadow and has `backdrop-filter: none`.
+- Android APK from the release workflow (run 52982321369, attempt 1, commit 5d616b20), uploaded to release v1.6.1: `OpenWisper.apk`, 14,932,267 bytes, SHA-256 `4d895e64fa3050c95fa54411f130d5f54d1b61fa4aec0c324e26054db81a3c2d`.
+  - Manifest: versionName 1.6.1, versionCode 7, targetSdkVersion 37.
   - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone (0x80) and receiver `app.openwisper.mobile.BubbleBootReceiver` for BOOT_COMPLETED are present.
   - Signing certificate SHA-256 `D6:3A:C2:13:AA:76:2A:16:AD:CD:4F:62:E9:44:16:94:0B:4B:14:07:CF:DD:7C:8B:40:85:10:4E:B0:D8:DC:89`, the same cert as the v1.0.0 APK.
-  - Page assets include the native recorder bridge calls, the Turn off control, the Groq speech key field, the Groq settings key bridge and the Groq transcription path in the bubble.
-  - The first run attempt failed in the Linux desktop job at `npm ci`. The failed job was rerun; attempt 2 passed all four jobs (Android, Windows, macOS, Linux).
+  - Page assets include the updated bubble CSS with no outer shadow, the native recorder bridge calls, the Turn off control, the Groq speech key field, the Groq settings key bridge and the Groq transcription path in the bubble.
+  - The Android, Windows and Linux jobs passed. The macOS job was still queued when this report was written.
   - The APK is not installed or run on a device or emulator.
-- Release v1.6.0 has the AppImage, deb, exe, dmg, mac zip and APK assets. The release is the latest release.
+- Release v1.6.1 has the APK, AppImage, deb and exe assets. The macOS assets were still building or queued when this report was written.
 
 ## Not tested here
 
@@ -51,6 +52,7 @@ Date: 31 December 2026
 - Real AT-SPI focus detection on GNOME, KDE, X11 or Wayland, and real xdotool focus restore plus paste into other apps.
 - Real microphone input, raw PCM capture in a browser or Android WebView, Android `AudioRecord` in the new native recorder, local speech models, silence trimming and volume normalization on real speech, and CPU/RAM use.
 - Tapping Turn off on a real phone: that the bubble service stops, the notification goes away, the app closes, and the bubble stays off until the app is opened again.
+- The bubble opacity slider on a real phone: that the Android window alpha changes the bubble opacity, and that no square shadow box shows on the phone.
 - Windows and macOS installers and behavior (the text-field watcher is not implemented there).
 - Android runtime permission dialogs, the display-over-other-apps screen, the battery optimization dialog, the foreground service, the overlay WebView, the overlay window, touch dragging on a phone, the gear and settings sheet on a phone, the Android keyboard in review, and the bubble service notification.
 - Starting the bubble again when the app opens, keeping it alive after the app is closed, and starting it after a phone restart.
