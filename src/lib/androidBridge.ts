@@ -17,6 +17,7 @@ interface AndroidNative {
   updateHistory: (id: string, text: string) => boolean;
   clearHistory: () => boolean;
   copyText: (text: string) => boolean;
+  insertText?: (text: string) => string;
   openUrl?: (url: string) => boolean;
   openUpdate?: (url: string) => boolean;
   requestMicPermission: () => boolean;
@@ -176,12 +177,30 @@ export function installAndroidBridge(): void {
     ready: () => native.ready?.(),
     phase: (payload) => native.phase?.(payload.phase, payload.view),
     insertText: (text) => {
-      native.copyText(text);
+      if (typeof native.insertText === 'function') {
+        const raw = safeCall(() => native.insertText!(text));
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw) as Partial<InsertTextResult>;
+            return Promise.resolve({
+              ok: parsed.ok !== false,
+              inserted: Boolean(parsed.inserted),
+              copied: Boolean(parsed.copied),
+              message: typeof parsed.message === 'string' ? parsed.message : undefined,
+            });
+          } catch {
+            // Fall through to the copy path below.
+          }
+        }
+      }
+      const copied = Boolean(safeCall(() => native.copyText(text)));
       return Promise.resolve({
-        ok: true,
+        ok: copied,
         inserted: false,
-        copied: true,
-        message: 'Copied to clipboard. Paste it in your app.',
+        copied,
+        message: copied
+          ? 'Copied. The text did not go into the text box. Turn on text field detection in OpenWisper settings.'
+          : 'The text could not go into the text box or the clipboard.',
       });
     },
     copyText: (text) => Promise.resolve(Boolean(safeCall(() => native.copyText(text)))),

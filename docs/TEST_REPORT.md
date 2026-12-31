@@ -108,3 +108,22 @@ Date: 31 December 2026
   - Downloaded release APK: manifest versionName 1.7.2, versionCode 10, `FieldWatchService` declared once, built page JS contains the Dictation mode text. The APK hash matched the release digest.
   - Downloaded release IPA: archive holds `Payload/OpenWisper.app`; Info.plist has bundle id `app.openwisper.mobile`, version 1.7.2, build 10 and `NSMicrophoneUsageDescription`. It has no `_CodeSignature` folder, so it is unsigned. The IPA and the desktop installers were not installed or opened here.
 - Not tested on a real Android phone: enabling the Accessibility service, the bubble disappearing when no field is open, the bubble coming back when a field or keyboard opens, and recording from the hidden-then-shown bubble.
+
+## Version 1.7.3
+
+- Root cause of the Android text problem: the bubble never typed into another app. `androidBridge.ts` mapped `insertText` to `copyText`, and `Overlay.tsx` had Android-only copy branches. The Android bubble only copied the text to the clipboard.
+- Android text insertion now follows Wispr's `Inserter` (Apache-2.0, see `THIRD_PARTY_NOTICES.md`):
+  - `FieldWatchService` looks for the focused editable field in another app: `findFocus(FOCUS_INPUT)`, then the root of every app window except input-method and accessibility-overlay windows. It skips our package and password fields.
+  - `BubbleService.BubbleBridge.insertText` calls `FieldWatchService.insertTextBlocking`. The service remembers the target when recording starts, focuses the field if needed, places the cursor at the end of a selection, adds a space when needed, copies the text and sends `ACTION_PASTE`, then checks the field text at 160, 320 and 650 ms. Plain Android text fields may use `ACTION_SET_TEXT` only when the full old text was read twice the same way and the old text is kept; if the field shrinks, the old text is put back. Other apps get the clipboard fallback with a message. After a good paste the previous clipboard is restored when Android allows reading it.
+  - `androidBridge.ts` now calls the native `insertText` and parses the JSON result `{ok, inserted, copied, message}`; `Overlay.tsx` sends every Android dictation through `insertText` and shows Inserted, or the fallback box with the native message.
+- Text field detection is stricter:
+  - The bubble now follows the focused editable field itself, not the keyboard window. It hides when the focused field goes away. Password fields are ignored.
+  - `FieldWatchService` checks again 600 ms after the last event, so a missed event cannot leave the bubble on screen. `accessibility_config.xml` adds `typeWindowContentChanged`, `flagReportViewIds` and keeps `flagRetrieveInteractiveWindows`.
+  - `BubbleService.onFieldState` updates only when the state changes. `OpenWisperBridge.openAccessibilitySettings` opens the OpenWisper service details page directly on Android 8+ and falls back to the Accessibility list.
+  - The settings notes now say that text field detection lets the bubble type into the field.
+- Version bumped to 1.7.3 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.3 / versionCode 11, iOS MARKETING_VERSION 1.7.3 / CURRENT_PROJECT_VERSION 11, and the release workflow default tag.
+- Checks:
+  - `npm run build` exit 0 at version 1.7.3, `npx cap sync android` exit 0, `npm run android:apk` exit 0.
+  - Local APK `release/OpenWisper-for-Android.apk`: 14,953,041 bytes, SHA-256 `15ca415c26f80db117b94f58de2cfd4cde31003c5a5b47846dfad830e828b754`, versionName 1.7.3, versionCode 11. Manifest declares `FieldWatchService` with `BIND_ACCESSIBILITY_SERVICE`; `res/xml/accessibility_config.xml` is packed; the dex has `ACTION_PASTE`; built JS has `insertText` and the new settings text.
+  - Browser test on the dev server with a mocked Android bridge and mocked Groq replies: tapping the bubble, recording a test tone, pressing Stop sent the polished text `Hello field.` to native `insertText`, `copyText` was not called, and the bubble bar showed Inserted.
+- Not tested on a real Android phone: enabling Accessibility, the bubble hiding when the text field closes, the bubble coming back when a text field opens, focus and cursor placement in real apps, paste in different apps (browser, chat, notes, docs), and the clipboard restore on Android 10 and newer. Real Groq replies and the iOS/macOS build for this version were not tested here either.

@@ -127,6 +127,20 @@ public class OpenWisperBridge {
     }
 
     static boolean openAccessibilitySettings(Context context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                Intent detail = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS");
+                detail.putExtra(
+                    Intent.EXTRA_COMPONENT_NAME,
+                    new android.content.ComponentName(context, FieldWatchService.class).flattenToString()
+                );
+                detail.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(detail);
+                return true;
+            } catch (Exception ignored) {
+                // Some phones do not have the direct page. Open the list below.
+            }
+        }
         try {
             Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -648,32 +648,8 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     await deliverText(styled, runId);
   }
 
-  // Send the text straight to the app or the clipboard. No review box opens.
+  // Send the text straight into the text box. If that fails, it is copied.
   async function deliverText(text: string, runId: number): Promise<void> {
-    if (api.platform === 'android') {
-      try {
-        const copied = await api.copyText(text);
-        if (!copied) {
-          showError('Copy failed', 'The text is kept in the clipboard history. Try again.');
-          return;
-        }
-      } catch {
-        showError('Copy failed', 'The text is kept in the clipboard history. Try again.');
-        return;
-      }
-      if (runId !== runIdRef.current) return;
-      setReviewText(text);
-      setUiPhase('success');
-      successTimerRef.current = window.setTimeout(() => {
-        successTimerRef.current = null;
-        if (getPhase() === 'success') {
-          clearReview();
-          setUiPhase('idle');
-        }
-      }, 900);
-      return;
-    }
-
     setUiPhase('inserting');
     let result: InsertTextResult;
     try {
@@ -712,38 +688,6 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     if (getPhase() !== 'review') return;
     const text = reviewText;
     if (!text.trim()) return;
-
-    if (api.platform === 'android') {
-      // Android cannot type into other apps here. Copy the text and finish.
-      if (text !== reviewOriginalRef.current && reviewHistoryIdRef.current) {
-        try {
-          if (typeof api.updateHistory === 'function') {
-            await api.updateHistory(reviewHistoryIdRef.current, text);
-          }
-        } catch {
-          // The original transcript stays in the history.
-        }
-      }
-      try {
-        const copied = await api.copyText(text);
-        if (!copied) {
-          showError('Copy failed', 'The text is kept here. Try Copy once more.');
-          return;
-        }
-      } catch {
-        showError('Copy failed', 'The text is kept here. Try Copy once more.');
-        return;
-      }
-      setUiPhase('success');
-      successTimerRef.current = window.setTimeout(() => {
-        successTimerRef.current = null;
-        if (getPhase() === 'success') {
-          clearReview();
-          setUiPhase('idle');
-        }
-      }, 900);
-      return;
-    }
 
     setUiPhase('inserting');
 
@@ -1242,7 +1186,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   onClick={() => void confirmInsert()}
                   disabled={!reviewText.trim()}
                 >
-                  {api.platform === 'android' ? 'Copy' : 'Confirm'}
+                  Confirm
                 </button>
               </div>
             </>
@@ -1399,7 +1343,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
             <span className="success-mark" aria-hidden="true">
               <Icon name="check" size={18} />
             </span>
-            <p className="bar-label">{api.platform === 'android' ? 'Copied' : 'Inserted'}</p>
+            <p className="bar-label">Inserted</p>
           </>
         )}
       </section>

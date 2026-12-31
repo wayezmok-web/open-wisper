@@ -79,14 +79,15 @@ public class BubbleService extends Service {
         return running;
     }
 
-    /** Called by FieldWatchService when a text field opens or closes. */
+    /** Called by FieldWatchService when the focused text field opens or closes. */
     static void onFieldState(boolean available, boolean focused) {
         BubbleService service = instance;
         if (service == null || service.mainHandler == null) return;
         service.mainHandler.post(() -> {
+            boolean changed = service.fieldWatchAvailable != available || service.fieldFocused != focused;
             service.fieldWatchAvailable = available;
             service.fieldFocused = focused;
-            service.applyBubbleVisibility();
+            if (changed) service.applyBubbleVisibility();
         });
     }
 
@@ -598,6 +599,19 @@ public class BubbleService extends Service {
             return true;
         }
 
+        /** Type the text into the focused text box of the app behind the bubble. */
+        @JavascriptInterface
+        public String insertText(String text) {
+            String result = FieldWatchService.insertTextBlocking(text);
+            if (result != null) return result;
+            OpenWisperBridge.copyToClipboard(getApplicationContext(), text);
+            return FieldWatchService.resultJson(
+                false,
+                true,
+                "Copied. Text field detection is off. Turn it on in OpenWisper settings so text goes into the text box."
+            );
+        }
+
         @JavascriptInterface
         public boolean openUrl(String url) {
             return OpenWisperBridge.openBrowser(BubbleService.this, url);
@@ -644,6 +658,7 @@ public class BubbleService extends Service {
 
         @JavascriptInterface
         public String startNativeRecording() {
+            FieldWatchService.rememberTarget();
             return NativeRecorder.startResult(BubbleService.this);
         }
 

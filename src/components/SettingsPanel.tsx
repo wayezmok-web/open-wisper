@@ -695,15 +695,15 @@ export function SettingsPanel() {
                   ? 'Allow the microphone so the bubble can record your voice.'
                   : bubbleState.running
                     ? bubbleState.fieldWatch
-                      ? 'The bubble shows only when a text field or keyboard is open. It disappears completely otherwise. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
-                      : 'The bubble floats over other apps and starts again when you open this app. Turn on text field detection so it disappears when no text field is open.'
+                      ? 'The bubble shows only while a text field has the cursor. It disappears when the text field closes. It also types your dictation into that field. Drag it anywhere. Tap it to talk. Tap the gear or hold it for settings.'
+                      : 'The bubble floats over other apps. Turn on text field detection so it disappears when no text field is open, and so it can type your dictation into the text field.'
                     : 'Tap Show floating bubble. It then stays over other apps when you close this app.'}
             </p>
             {bubbleState.running && api?.openFieldWatcherSettings && (
               <p className="settings-note">
                 {bubbleState.fieldWatch
-                  ? 'Text field detection is on. Open OpenWisper in Android Settings > Accessibility to turn it off.'
-                  : 'Text field detection is off. Turn it on in Android Settings > Accessibility > Installed apps > OpenWisper text field detection.'}
+                  ? 'Text field detection is on. The bubble follows the open text field and types into it. Open OpenWisper in Android Settings > Accessibility to turn it off.'
+                  : 'Text field detection is off. Tap the button above and allow OpenWisper text field detection. Android then lets the bubble see the open text field and type into it.'}
               </p>
             )}
             {bubbleState.running && bubbleState.battery === false && (
