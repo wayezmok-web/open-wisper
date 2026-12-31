@@ -127,3 +127,29 @@ Date: 31 December 2026
   - Local APK `release/OpenWisper-for-Android.apk`: 14,953,041 bytes, SHA-256 `15ca415c26f80db117b94f58de2cfd4cde31003c5a5b47846dfad830e828b754`, versionName 1.7.3, versionCode 11. Manifest declares `FieldWatchService` with `BIND_ACCESSIBILITY_SERVICE`; `res/xml/accessibility_config.xml` is packed; the dex has `ACTION_PASTE`; built JS has `insertText` and the new settings text.
   - Browser test on the dev server with a mocked Android bridge and mocked Groq replies: tapping the bubble, recording a test tone, pressing Stop sent the polished text `Hello field.` to native `insertText`, `copyText` was not called, and the bubble bar showed Inserted.
 - Not tested on a real Android phone: enabling Accessibility, the bubble hiding when the text field closes, the bubble coming back when a text field opens, focus and cursor placement in real apps, paste in different apps (browser, chat, notes, docs), and the clipboard restore on Android 10 and newer. Real Groq replies and the iOS/macOS build for this version were not tested here either.
+- Release v1.7.3 (run 53013485075): all jobs passed: Linux, Windows, Android, iOS and macOS desktop (the macOS job waited in the queue, then passed).
+  - Assets present: `OpenWisper-for-Android.apk` (14,953,049 bytes, SHA-256 `fc9fc949062ca0ad74cd413a9aa575451e1c1f943d2d645164b3eb2cf60ba3cb`), `OpenWisper-for-Apple.ipa` (8,666,309 bytes, SHA-256 `b98429a34e7132d6cb580cc74c4dceb7796007eed5de878cca7955815607e017`), `OpenWisper-1.7.3.AppImage` (134,178,179 bytes), `open-wisper_1.7.3_amd64.deb` (107,662,236 bytes), `OpenWisper.Setup.1.7.3.exe` (126,731,237 bytes), `OpenWisper-1.7.3-arm64.dmg` (128,906,431 bytes) and `OpenWisper-1.7.3-arm64-mac.zip` (125,034,767 bytes). There is one Android file and one Apple file on the release.
+  - Downloaded release APK: versionName 1.7.3, versionCode 11, dex has `ACTION_PASTE`, built `androidBridge` JS has `insertText`, built settings page JS has the text field detection text. The APK hash matched the release digest.
+  - Downloaded release IPA: archive holds `Payload/OpenWisper.app`, Info.plist has version 1.7.3 and it has no `_CodeSignature` folder, so it is unsigned.
+  - The release APK was not installed or run on a phone here.
+
+## Version 1.7.4
+
+- Follow-up for the report that Chrome, Google search and other browser fields still got no text.
+- Field detection and target search are wider:
+  - `FieldWatchService.editable` now accepts nodes that say editable, nodes whose class is an EditText or TextInput type, and focused nodes with a text input type that offer `ACTION_SET_TEXT` or `ACTION_PASTE`. A missing package name no longer rejects a node.
+  - `focusedEditable` checks `findFocus(FOCUS_INPUT)`, then the input focus in every app window, then scans each app window tree for a focused editable node (budget 240 nodes, depth 14). It still skips the keyboard, accessibility-overlay windows, our own package and password fields.
+  - `accessibility_config.xml` adds `flagIncludeNotImportantViews`.
+- Insertion has more fallbacks for browser and search fields:
+  - When the field is not focused, the service sends `ACTION_FOCUS` and `ACTION_CLICK` and waits 280 ms before the paste.
+  - Verification now checks at 130, 280, 520 and 900 ms. If the paste did not arrive, `trySetText` puts the old text plus the new text into the field directly. It is allowed for plain fields, empty fields outside rich editors, and single-line browser or search app fields (`BROWSER_APPS` matches Chrome, Chromium, Google search app, Firefox, Opera, Brave, Edge, Samsung Internet, DuckDuckGo and Yandex). It re-reads the field before writing, checks that the old text is kept and the new text arrived, and puts the old text back if the check fails. Rich notes and docs apps still never get `ACTION_SET_TEXT`.
+  - Insertion timeout raised from 5 s to 9 s; on timeout the text is copied with a clear message.
+- Permission help:
+  - The bubble fallback box now shows a **Turn on text field detection** button when the accessibility service is off. It opens the OpenWisper accessibility page and closes the box.
+  - The app settings add an **Open app info** button and a note about Android 13+ Restricted setting (App info, three dots, Allow restricted settings).
+- Version bumped to 1.7.4 in `package.json`, `package-lock.json`, `src/lib/updates.ts`, Android versionName 1.7.4 / versionCode 12, iOS MARKETING_VERSION 1.7.4 / CURRENT_PROJECT_VERSION 12, and the release workflow default tag.
+- Checks:
+  - `npm run build` exit 0 at version 1.7.4, `npx cap sync android` exit 0, `npm run android:apk` exit 0.
+  - Local APK `release/OpenWisper-for-Android.apk`: 14,954,869 bytes, SHA-256 `3c5bdf927be2653842997a89e2a5eb4da14c35ddefeb81a486deecd7968bd3a0`, versionName 1.7.4, versionCode 12. Dex has `BROWSER_APPS` and `insertTextBlocking`; built studio JS has the Restricted setting note; built overlay JS has the Turn on text field detection button.
+  - Browser test on the dev server with a mocked Android bridge (insertText returns copied, needsPermission true) and mocked Groq replies: recording sent `Hello Chrome.` to native insertText, the fallback box showed the copy message and the Turn on text field detection button, and tapping that button called `openFieldWatcherSettings` once and closed the box.
+- Not tested on a real Android phone: Chrome address bar, Chrome web search box, Google search app and other browsers. The new window scan and direct-set fallback were not run on a device here. Enabling Accessibility, the bubble hiding when the field closes, and reopening the bubble were not tested on a device either.

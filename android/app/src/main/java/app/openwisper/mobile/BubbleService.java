@@ -608,7 +608,8 @@ public class BubbleService extends Service {
             return FieldWatchService.resultJson(
                 false,
                 true,
-                "Copied. Text field detection is off. Turn it on in OpenWisper settings so text goes into the text box."
+                true,
+                "Copied. Text field detection is off. Tap Turn on text field detection and allow it, then try again."
             );
         }
 

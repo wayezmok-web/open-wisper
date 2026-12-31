@@ -126,6 +126,21 @@ public class OpenWisperBridge {
         return FieldWatchService.isConnected();
     }
 
+    @JavascriptInterface
+    public boolean openAppInfo() {
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + context().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context().startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static boolean openAccessibilitySettings(Context context) {
         if (Build.VERSION.SDK_INT >= 26) {
             try {

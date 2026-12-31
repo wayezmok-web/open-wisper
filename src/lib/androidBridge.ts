@@ -30,6 +30,7 @@ interface AndroidNative {
   stopBubble?: () => string;
   openBubbleSettings?: () => void;
   openFieldWatcherSettings?: () => boolean;
+  openAppInfo?: () => boolean;
   requestBatteryExemption?: () => void;
   startNativeRecording?: () => string;
   stopNativeRecording?: () => string;
@@ -186,6 +187,7 @@ export function installAndroidBridge(): void {
               ok: parsed.ok !== false,
               inserted: Boolean(parsed.inserted),
               copied: Boolean(parsed.copied),
+              needsPermission: Boolean(parsed.needsPermission),
               message: typeof parsed.message === 'string' ? parsed.message : undefined,
             });
           } catch {
@@ -198,6 +200,7 @@ export function installAndroidBridge(): void {
         ok: copied,
         inserted: false,
         copied,
+        needsPermission: true,
         message: copied
           ? 'Copied. The text did not go into the text box. Turn on text field detection in OpenWisper settings.'
           : 'The text could not go into the text box or the clipboard.',
@@ -254,6 +257,11 @@ export function installAndroidBridge(): void {
     openFieldWatcherSettings: native.openFieldWatcherSettings
       ? () => {
           safeCall(() => native.openFieldWatcherSettings!());
+        }
+      : undefined,
+    openAppInfo: native.openAppInfo
+      ? () => {
+          safeCall(() => native.openAppInfo!());
         }
       : undefined,
     startNativeRecording: native.startNativeRecording

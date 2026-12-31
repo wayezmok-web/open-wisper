@@ -677,16 +677,23 @@ export function SettingsPanel() {
               </button>
             )}
             {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  api.openFieldWatcherSettings?.();
-                  window.setTimeout(() => void refreshBubble(), 900);
-                }}
-              >
-                Turn on text field detection
-              </button>
+              <div className="settings-key-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    api.openFieldWatcherSettings?.();
+                    window.setTimeout(() => void refreshBubble(), 900);
+                  }}
+                >
+                  Turn on text field detection
+                </button>
+                {api?.openAppInfo && (
+                  <button type="button" className="btn" onClick={() => api.openAppInfo?.()}>
+                    Open app info
+                  </button>
+                )}
+              </div>
             )}
             <p className="settings-note">
               {!bubbleState.overlay
@@ -702,8 +709,15 @@ export function SettingsPanel() {
             {bubbleState.running && api?.openFieldWatcherSettings && (
               <p className="settings-note">
                 {bubbleState.fieldWatch
-                  ? 'Text field detection is on. The bubble follows the open text field and types into it. Open OpenWisper in Android Settings > Accessibility to turn it off.'
+                  ? 'Text field detection is on. The bubble follows the open text field and types into it, including browser and Google search boxes. Open OpenWisper in Android Settings > Accessibility to turn it off.'
                   : 'Text field detection is off. Tap the button above and allow OpenWisper text field detection. Android then lets the bubble see the open text field and type into it.'}
+              </p>
+            )}
+            {bubbleState.running && api?.openFieldWatcherSettings && !bubbleState.fieldWatch && (
+              <p className="settings-note">
+                Android 13 or newer can say Restricted setting and keep the switch greyed out. Tap
+                Open app info, tap the three dots at the top right, tap Allow restricted settings,
+                then go back and turn on OpenWisper text field detection.
               </p>
             )}
             {bubbleState.running && bubbleState.battery === false && (

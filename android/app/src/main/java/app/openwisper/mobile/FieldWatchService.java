@@ -31,10 +31,18 @@ import java.util.regex.Pattern;
 public class FieldWatchService extends AccessibilityService {
     private static final long DEBOUNCE_MS = 90;
     private static final long POLL_MS = 600;
-    private static final long[] CHECKS = new long[]{160, 320, 650};
-    private static final long INSERT_TIMEOUT_MS = 5000;
+    private static final long[] CHECKS = new long[]{130, 280, 520, 900};
+    private static final long INSERT_TIMEOUT_MS = 9000;
     private static final Pattern RICH_APPS = Pattern.compile(
         "note|docs|office|word|keep|evernote|notion|onenote|writer|editor|memo|journal",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern BROWSER_APPS = Pattern.compile(
+        "chrome|chromium|googlequicksearchbox|google\\.android\\.apps\\.search|mozilla|firefox|opera|brave|edge|sbrowser|duckduckgo|yandex|\\.browser|browser2",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern EDITABLE_CLASSES = Pattern.compile(
+        "EditText|AutoCompleteTextView|MultiAutoCompleteTextView|TextField|TextInput",
         Pattern.CASE_INSENSITIVE
     );
     private static final String[] PLAIN_CLASSES = new String[]{
@@ -75,11 +83,16 @@ public class FieldWatchService extends AccessibilityService {
     }
 
     static String resultJson(boolean inserted, boolean copied, String message) {
+        return resultJson(inserted, copied, false, message);
+    }
+
+    static String resultJson(boolean inserted, boolean copied, boolean needsPermission, String message) {
         JSONObject out = new JSONObject();
         try {
             out.put("ok", true);
             out.put("inserted", inserted);
             out.put("copied", copied);
+            out.put("needsPermission", needsPermission);
             if (message != null && !message.isEmpty()) out.put("message", message);
         } catch (Exception ignored) {
             // These values cannot fail to be stored.
@@ -161,7 +174,7 @@ public class FieldWatchService extends AccessibilityService {
 
     private void remember(AccessibilityNodeInfo node) {
         try {
-            String pkg = node.getPackageName() == null ? null : node.getPackageName().toString();
+            String pkg = packageOf(node);
             if (pkg == null || pkg.equals(getPackageName())) return;
             target = node;
             targetPkg = pkg;
@@ -179,7 +192,7 @@ public class FieldWatchService extends AccessibilityService {
         if (svc == null || !connected) return null;
         final String value = text == null ? "" : text;
         if (value.trim().isEmpty()) {
-            return resultJson(false, false, "There is no text to insert.");
+            return resultJson(false, false, false, "There is no text to insert.");
         }
         final String[] out = new String[1];
         final CountDownLatch latch = new CountDownLatch(1);
@@ -192,7 +205,10 @@ public class FieldWatchService extends AccessibilityService {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
-        if (out[0] == null) return null;
+        if (out[0] == null) {
+            svc.copyToClipboard(value);
+            return resultJson(false, true, false, "Copied. The text box did not answer in time. Tap the text box and try again.");
+        }
         return out[0];
     }
 
@@ -218,17 +234,22 @@ public class FieldWatchService extends AccessibilityService {
             } catch (Exception ignored) {
                 // Paste can still work.
             }
+            try {
+                if (node.isClickable()) node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            } catch (Exception ignored) {
+                // Click is only a helper.
+            }
         }
         final boolean toEnd = !wasFocused;
-        handler.postDelayed(() -> pasteInto(node, text, n, toEnd, done), wasFocused ? 0L : 200L);
+        handler.postDelayed(() -> pasteInto(node, text, n, toEnd, done), wasFocused ? 0L : 280L);
     }
 
     private void retryLater(String text, int n, InsertDone done) {
-        if (n < 3) {
+        if (n < 2) {
             handler.postDelayed(() -> attempt(text, n + 1, done), 250L * (n + 1));
         } else {
             copyToClipboard(text);
-            done.finish(resultJson(false, true, "Copied. No text box was found. Tap the text box, then try again."));
+            done.finish(resultJson(false, true, false, "Copied. No text box was found. Tap the text box, then try again."));
         }
     }
 
@@ -287,43 +308,82 @@ public class FieldWatchService extends AccessibilityService {
         handler.postDelayed(() -> {
             refresh(node);
             String after = readText(node);
-            String probe = text.trim();
-            if (probe.length() > 24) probe = probe.substring(0, 24);
+            String probe = probe(text);
             boolean landed = after != null && !probe.isEmpty() && after.contains(probe)
                 && (before == null || !before.contains(probe) || after.length() > before.length());
             boolean shrank = before != null && after != null && after.length() < before.length();
 
             if (landed) {
                 restoreClipboard(manager, readOk, previous);
-                done.finish(resultJson(true, false, null));
+                done.finish(resultJson(true, false, false, null));
             } else if (shrank) {
                 restore(node, before);
                 copyToClipboard(text);
-                done.finish(resultJson(false, true, "Copied. This app changed the text box, so the text was not typed."));
+                done.finish(resultJson(false, true, false, "Copied. This app changed the text box, so the text was not typed."));
             } else if (pasted && check < CHECKS.length - 1) {
                 verify(node, text, before, s, piece, true, n, check + 1, manager, readOk, previous, done);
             } else if (pasted && (after == null || before == null)) {
                 // Some editors hide their text. Trust the paste and never paste twice.
                 restoreClipboard(manager, readOk, previous);
-                done.finish(resultJson(true, false, null));
-            } else if (safeSetText(node, before, s, piece)) {
+                done.finish(resultJson(true, false, false, null));
+            } else if (trySetText(node, text, before, s, piece)) {
                 restoreClipboard(manager, readOk, previous);
-                done.finish(resultJson(true, false, null));
-            } else if (!pasted && n < 3) {
+                done.finish(resultJson(true, false, false, null));
+            } else if (!pasted && n < 2) {
                 restoreClipboard(manager, readOk, previous);
                 retryLater(text, n, done);
             } else {
                 copyToClipboard(text);
-                done.finish(resultJson(false, true, "Copied. This app blocked typing. Long-press the text box, then tap Paste."));
+                done.finish(resultJson(false, true, false, "Copied. This app did not take the text. Tap the text box, then paste it with a long press."));
             }
         }, CHECKS[check]);
     }
 
-    /** Last resort for plain fields only. The result always keeps every old character. */
-    private boolean safeSetText(AccessibilityNodeInfo node, String before, int s, String piece) {
-        if (before == null || !isPlainField(node)) return false;
+    private String probe(String text) {
+        String trimmed = text == null ? "" : text.trim();
+        return trimmed.length() > 24 ? trimmed.substring(0, 24) : trimmed;
+    }
+
+    /** True when we may safely put old + new text into the field. */
+    private boolean canSetText(AccessibilityNodeInfo node, String before) {
+        if (isPlainField(node)) return true;
+        String pkg = packageOf(node);
+        if (pkg == null) return before.isEmpty();
+        if (RICH_APPS.matcher(pkg).find()) return false;
+        // An empty field has no old text to lose.
+        if (before.isEmpty()) return true;
+        // Browser address bars, web search boxes and the Google search app: single line only.
+        return BROWSER_APPS.matcher(pkg).find() && isSingleLine(node);
+    }
+
+    private boolean isSingleLine(AccessibilityNodeInfo node) {
+        try {
+            int type = node.getInputType();
+            if (type != 0) {
+                return (type & InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0;
+            }
+            return !node.isMultiLine();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Put old + new text into the field when paste did not arrive. Used for
+     * plain fields, empty fields and single-line browser or search fields.
+     * The old text is always kept, checked and put back if the check fails.
+     */
+    private boolean trySetText(AccessibilityNodeInfo node, String text, String before, int s, String piece) {
+        if (before == null) return false;
+        if (!canSetText(node, before)) return false;
         refresh(node);
-        if (!before.equals(readText(node))) return false;
+        String now = readText(node);
+        if (now == null) return false;
+        String probe = probe(text);
+        if (!now.equals(before)) {
+            // Something changed already (a late paste or the app). Do not overwrite it.
+            return !probe.isEmpty() && now.contains(probe);
+        }
         int cut = Math.max(0, Math.min(before.length(), s));
         String next = before.substring(0, cut) + piece + before.substring(cut);
         Bundle args = new Bundle();
@@ -338,15 +398,16 @@ public class FieldWatchService extends AccessibilityService {
         setCursor(node, cut + piece.length());
         refresh(node);
         String after = readText(node);
-        if (after != null && after.length() < before.length()) {
-            restore(node, before);
-            return false;
+        if (after == null) return true;
+        if (!probe.isEmpty() && after.contains(probe) && after.length() >= before.length()) {
+            return true;
         }
-        return true;
+        if (!after.equals(before)) restore(node, before);
+        return false;
     }
 
     private void restore(AccessibilityNodeInfo node, String old) {
-        if (old == null || old.isEmpty() || !isPlainField(node)) return;
+        if (old == null) return;
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, old);
         try {
@@ -367,10 +428,19 @@ public class FieldWatchService extends AccessibilityService {
         }
     }
 
+    private String packageOf(AccessibilityNodeInfo node) {
+        try {
+            CharSequence pkg = node.getPackageName();
+            return pkg == null ? null : pkg.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private boolean isPlainField(AccessibilityNodeInfo node) {
         try {
             CharSequence cls = node.getClassName();
-            CharSequence pkg = node.getPackageName();
+            String pkg = packageOf(node);
             if (cls == null || pkg == null) return false;
             String name = cls.toString();
             boolean plain = false;
@@ -380,7 +450,7 @@ public class FieldWatchService extends AccessibilityService {
                     break;
                 }
             }
-            return plain && node.getChildCount() == 0 && !RICH_APPS.matcher(pkg.toString()).find();
+            return plain && node.getChildCount() == 0 && !RICH_APPS.matcher(pkg).find();
         } catch (Exception e) {
             return false;
         }
@@ -450,13 +520,54 @@ public class FieldWatchService extends AccessibilityService {
         }
     }
 
+    private boolean hasTextInputType(AccessibilityNodeInfo node) {
+        try {
+            int cls = node.getInputType() & InputType.TYPE_MASK_CLASS;
+            return cls == InputType.TYPE_CLASS_TEXT
+                || cls == InputType.TYPE_CLASS_NUMBER
+                || cls == InputType.TYPE_CLASS_PHONE
+                || cls == InputType.TYPE_CLASS_DATETIME;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Some browser and WebView fields do not say editable, so check the class and actions too. */
+    private boolean looksEditable(AccessibilityNodeInfo node) {
+        try {
+            if (node.isEditable()) return true;
+        } catch (Exception ignored) {
+            // Check the class and actions below.
+        }
+        try {
+            CharSequence cls = node.getClassName();
+            if (cls != null && EDITABLE_CLASSES.matcher(cls.toString()).find()) return true;
+        } catch (Exception ignored) {
+            // Check the actions below.
+        }
+        try {
+            if (!hasTextInputType(node)) return false;
+            for (AccessibilityNodeInfo.AccessibilityAction action : node.getActionList()) {
+                int id = action.getId();
+                if (id == AccessibilityNodeInfo.ACTION_SET_TEXT
+                    || id == AccessibilityNodeInfo.ACTION_PASTE) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            // Not editable.
+        }
+        return false;
+    }
+
     private AccessibilityNodeInfo editable(AccessibilityNodeInfo node) {
         if (node == null) return null;
         try {
-            if (!node.isEditable() || !node.isEnabled()) return null;
+            if (!node.isEnabled()) return null;
             if (isPrivateField(node)) return null;
-            CharSequence pkg = node.getPackageName();
-            if (pkg == null || pkg.toString().equals(getPackageName())) return null;
+            String pkg = packageOf(node);
+            if (pkg != null && pkg.equals(getPackageName())) return null;
+            if (!looksEditable(node)) return null;
             return node;
         } catch (Exception e) {
             return null;
@@ -477,35 +588,69 @@ public class FieldWatchService extends AccessibilityService {
         }
     }
 
+    private AccessibilityNodeInfo findFocusedInTree(AccessibilityNodeInfo node, int depth, int[] budget) {
+        if (node == null || depth > 14 || budget[0] <= 0) return null;
+        budget[0] -= 1;
+        try {
+            if (node.isFocused()) {
+                AccessibilityNodeInfo found = editable(node);
+                if (found != null) return found;
+            }
+            int count = Math.min(node.getChildCount(), 40);
+            for (int i = 0; i < count && budget[0] > 0; i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child == null) continue;
+                AccessibilityNodeInfo found = findFocusedInTree(child, depth + 1, budget);
+                if (found != null) return found;
+            }
+        } catch (Exception ignored) {
+            // Skip nodes that disappear while we read them.
+        }
+        return null;
+    }
+
     /**
      * The editable field that has input focus in another app. Checks the input
-     * focus first, then every app window, so the keyboard or our bubble does not
-     * hide it.
+     * focus first, then every app window, and finally looks for a focused
+     * editable node inside each window. The keyboard and our bubble are skipped.
      */
     private AccessibilityNodeInfo focusedEditable() {
         try {
-            AccessibilityNodeInfo direct = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            AccessibilityNodeInfo found = editable(direct);
+            AccessibilityNodeInfo found = editable(findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
             if (found != null) return found;
         } catch (Exception ignored) {
             // Fall through to the window check.
         }
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
-            if (windows != null) {
-                for (AccessibilityWindowInfo window : windows) {
-                    if (window == null) continue;
-                    int type = window.getType();
-                    if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
-                        || type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
-                        continue;
-                    }
-                    AccessibilityNodeInfo root = window.getRoot();
-                    if (root == null) continue;
-                    AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-                    AccessibilityNodeInfo found = editable(focus);
-                    if (found != null) return found;
+            if (windows == null) return null;
+            for (AccessibilityWindowInfo window : windows) {
+                if (window == null) continue;
+                int type = window.getType();
+                if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                    || type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+                    continue;
                 }
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) continue;
+                String pkg = packageOf(root);
+                if (pkg != null && pkg.equals(getPackageName())) continue;
+                AccessibilityNodeInfo found = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+                if (found != null) return found;
+            }
+            for (AccessibilityWindowInfo window : windows) {
+                if (window == null) continue;
+                int type = window.getType();
+                if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                    || type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+                    continue;
+                }
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) continue;
+                String pkg = packageOf(root);
+                if (pkg != null && pkg.equals(getPackageName())) continue;
+                AccessibilityNodeInfo found = findFocusedInTree(root, 0, new int[]{240});
+                if (found != null) return found;
             }
         } catch (Exception ignored) {
             // Some phones hide the window list from accessibility services.
@@ -531,12 +676,8 @@ public class FieldWatchService extends AccessibilityService {
         if (!alive) return null;
         AccessibilityNodeInfo checked = editable(saved);
         if (checked == null) return null;
-        try {
-            CharSequence pkg = saved.getPackageName();
-            if (pkg == null || targetPkg == null || !pkg.toString().equals(targetPkg)) return null;
-        } catch (Exception e) {
-            return null;
-        }
+        String pkg = packageOf(saved);
+        if (pkg == null || targetPkg == null || !pkg.equals(targetPkg)) return null;
         return checked;
     }
 }

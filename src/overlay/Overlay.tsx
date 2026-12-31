@@ -120,7 +120,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const [busyText, setBusyText] = useState('Transcribing…');
   const [reviewText, setReviewText] = useState('');
   const [errorState, setErrorState] = useState({ title: '', message: '' });
-  const [fallback, setFallback] = useState<{ text: string; message: string } | null>(null);
+  const [fallback, setFallback] = useState<{ text: string; message: string; needsPermission?: boolean } | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -679,6 +679,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       setFallback({
         text,
         message: result.message || 'The text is copied. Paste it with your paste shortcut.',
+        needsPermission: Boolean(result.needsPermission),
       });
       setUiPhase('fallback');
     }
@@ -731,6 +732,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       setFallback({
         text,
         message: result.message || 'The text is copied. Paste it with your paste shortcut.',
+        needsPermission: Boolean(result.needsPermission),
       });
       setUiPhase('fallback');
     }
@@ -1197,16 +1199,28 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
               <p className="review-note">{fallback.message}</p>
               <div className="fallback-text">{fallback.text}</div>
               <div className="review-actions">
+                {api.platform === 'android' && fallback.needsPermission && api.openFieldWatcherSettings && (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => {
+                      api.openFieldWatcherSettings?.();
+                      finishFallback();
+                    }}
+                  >
+                    Turn on text field detection
+                  </button>
+                )}
                 <span className="spacer" />
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => void copyCurrentText(fallback.text)}
-                >
+                <button type="button" className="btn ghost" onClick={() => void copyCurrentText(fallback.text)}>
                   <Icon name={copiedReview ? 'check' : 'copy'} size={14} />
                   Copy
                 </button>
-                <button type="button" className="btn primary" onClick={finishFallback}>
+                <button
+                  type="button"
+                  className={`btn${fallback.needsPermission && api.platform === 'android' ? ' ghost' : ' primary'}`}
+                  onClick={finishFallback}
+                >
                   Done
                 </button>
               </div>

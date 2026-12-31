@@ -21,11 +21,13 @@ The bubble is placed just below the focused field, aligned to its right edge. If
 
 In the Android app, tap **Show floating bubble** in Settings. Android asks for two permissions: display over other apps, and the microphone. Then tap **Turn on text field detection** and allow **OpenWisper text field detection** in Android Accessibility settings.
 
-The bubble uses the same accessibility service as Wispr to see the text field that has the cursor and to type into it.
+The bubble uses the same accessibility service as Wispr to see the text field that has the cursor and to type into it. It looks for the focused field in the active window, in every app window, and in a scan of each window, so browser pages and search boxes are found too.
+
+If Android 13 or newer says **Restricted setting** and keeps the accessibility switch greyed out, open **App info** from the settings button, tap the three dots at the top right, tap **Allow restricted settings**, then go back and turn on **OpenWisper text field detection**. This is an Android rule for apps installed from a file.
 
 - The bubble shows only while a text field has the cursor in another app. When the text field closes, the bubble is removed from the screen completely. It still shows while recording and while a settings panel is open. Password fields are ignored. Without the text field detection permission, the bubble stays visible over all apps and cannot type into text fields.
 - Drag the bubble to move it. The app remembers its place.
-- Tap the bubble to talk, then press Stop when you finish. OpenWisper focuses the open text field, puts the cursor at the end, and pastes the text at the cursor. It then checks that the text arrived. It never deletes the old text in the box. Rich editors such as notes and docs get a paste only. If an app blocks typing, the text is copied to the clipboard and the bubble shows a message. After a good paste the clipboard is put back, so the dictation is not left on it.
+- Tap the bubble to talk, then press Stop when you finish. OpenWisper focuses the open text field, puts the cursor at the end, and pastes the text at the cursor. It then checks that the text arrived. It never deletes the old text in the box. Rich editors such as notes and docs get a paste only. For browser address bars, web search boxes, the Google search box and other single-line fields, if the paste does not arrive, OpenWisper puts the old text plus the new text into the field directly and checks it. Empty fields can also take the direct text. If an app still blocks typing, the text is copied to the clipboard and the bubble shows a message with a button to turn on text field detection. After a good paste the clipboard is put back, so the dictation is not left on it.
 - The bubble is a square with rounded corners, like an Apple app icon. It has no shadow and no box behind it. The Android window is clipped to the same rounded shape, and the page uses a transparent software layer so no black square shows.
 - Tap the small gear on the bubble to open its settings: size, opacity, language, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings. The opacity slider changes the bubble window opacity.
 - If the bubble disappears when you close the app, tap **Allow background use** in the app. Then allow battery use without limits for OpenWisper in your phone settings.
@@ -83,7 +85,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Android: `OpenWisper-for-Android.apk` (one file for Android)
 - iPhone and iPad: `OpenWisper-for-Apple.ipa`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.3_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.4_amd64.deb`.
 
 The Apple `.ipa` is not signed. iPhone and iPad do not install an unsigned app by themselves. To run it, sign it with your Apple ID through Xcode, AltStore or Sideloadly. The iOS app has the settings, microphone and clipboard screen. Apple does not allow a floating bubble over other apps, so the floating bubble is only on the desktop and Android.
 
@@ -195,7 +197,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper-for-Android.apk`. This is the only Android file on the release page. The Android app has the settings, AI chat and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap **Turn on text field detection** to make the bubble follow the open text field, hide when the field closes, and type dictation into the field. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.7.3 and Android version code 11. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.7.4 and Android version code 12. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ### iPhone and iPad app
 

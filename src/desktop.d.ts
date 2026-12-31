@@ -28,6 +28,7 @@ declare global {
     ok: boolean;
     inserted: boolean;
     copied: boolean;
+    needsPermission?: boolean;
     message?: string;
   }
 
@@ -129,6 +130,7 @@ declare global {
     getNativeRecorderLevel?: () => number;
     turnOff?: () => void;
     openFieldWatcherSettings?: () => void;
+    openAppInfo?: () => void;
     quitApp?: () => void;
   }
 
