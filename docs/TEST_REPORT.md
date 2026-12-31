@@ -67,7 +67,7 @@ Date: 31 December 2026
 - Linux field detection depends on AT-SPI and on the app exposing editable fields.
 - On Wayland, focus restore and auto-paste are not supported; the app falls back to the clipboard.
 - Every transcription is saved to the local clipboard history (up to 500), including declined ones. Editing before Confirm replaces that saved take.
-- The update button and auto-update check only read GitHub releases and open the release page. They do not download or install updates.
+- The update button and auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
 - The Windows and macOS builds are not code-signed.
 - The Android APK is debug signed with the public key in `android/openwisper-debug.keystore`. The fixed key keeps the app signature the same so new APKs install over older copies.
 - The Android bubble copies text to the clipboard. It cannot type into other apps.

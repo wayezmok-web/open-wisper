@@ -257,6 +257,7 @@ public class BubbleService extends Service {
             PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
+        params.alpha = OverlayStore.bubbleOpacity(this);
 
         bubbleLeftDp = OverlayStore.savedBubbleX(this, defaultBubbleLeft());
         bubbleTopDp = OverlayStore.savedBubbleY(this, defaultBubbleTop());
@@ -415,6 +416,8 @@ public class BubbleService extends Service {
         params.height = dpToPx(heightDp);
         params.x = dpToPx(xDp);
         params.y = dpToPx(yDp);
+        // The opacity setting changes the real window alpha of the bubble.
+        params.alpha = "bubble".equals(target) ? OverlayStore.bubbleOpacity(this) : 1f;
         int flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
         if (!focusable) flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         params.flags = flags;

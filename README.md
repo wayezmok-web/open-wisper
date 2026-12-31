@@ -24,7 +24,7 @@ In the Android app, tap **Show floating bubble** in Settings. Android asks for t
 - Drag the bubble to move it. The app remembers its place.
 - Tap the bubble to talk, then press Stop when you finish.
 - Edit the text and tap **Copy**. Then paste it into the app you are using.
-- Tap the small gear on the bubble to open its settings: size, opacity, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings.
+- Tap the small gear on the bubble to open its settings: size, opacity, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings. The opacity slider changes the bubble window opacity. The bubble has no outer shadow, so no square box shows around it.
 - If the bubble disappears when you close the app, tap **Allow background use** in the app. Then allow battery use without limits for OpenWisper in your phone settings.
 - Tap **Hide floating bubble** in the app to close the bubble for now.
 - Tap **Turn off** in the bubble settings, or **Turn off OpenWisper** in the app, to stop the bubble and close the app. Open the app again to use it again.
@@ -71,7 +71,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Linux: `.AppImage` and `.deb`
 - Android: `.apk`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.6.0_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.6.1_amd64.deb`.
 
 ## Linux requirements
 
@@ -161,7 +161,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.6.0 and Android version code 6. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.6.1 and Android version code 7. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ## Permissions for auto-paste
 

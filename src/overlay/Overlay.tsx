@@ -878,9 +878,10 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       : null);
 
   if (view === 'bubble') {
+    // Android sets the opacity on the bubble window itself. Other systems use CSS.
     const style = {
       '--bubble-size': `${bubbleSize}px`,
-      '--bubble-opacity': bubbleOpacity,
+      '--bubble-opacity': api.platform === 'android' ? 1 : bubbleOpacity,
     } as CSSProperties;
     return (
       <div className="overlay-root root-bubble" style={style}>
