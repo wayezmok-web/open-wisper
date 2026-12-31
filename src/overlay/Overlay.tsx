@@ -9,6 +9,7 @@ import type { CleanupMode } from '../lib/cleanup';
 import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
 import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
+import { cleanGroqKey, transcribeWithGroq } from '../lib/groq';
 
 type UiPhase = Exclude<OverlayPhase, 'settings'>;
 type SettingsSection = 'main' | 'history';
@@ -450,59 +451,89 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   }
 
   async function runTranscription(samples: Float32Array, runId: number): Promise<void> {
-    setBusyText('Transcribing…');
     const prefsAtStart = readPrefs();
-    const client = getClient();
-    const order: ModelId[] = prefsAtStart.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
-
     let cleaned = '';
     let lastError = '';
 
-    // Try the chosen model first. If it returns nothing (or fails), try the other
-    // small model once before reporting that no speech was found.
-    for (let index = 0; index < order.length; index += 1) {
-      if (runId !== runIdRef.current) return;
-      const model = MODELS[order[index]];
-      setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
+    const groqKey = cleanGroqKey(settings?.groqApiKey);
+
+    if (groqKey) {
+      setBusyText('Transcribing with Groq…');
       try {
-        const transcript = await client.transcribe(samples, model.repo, model.language, {
+        const transcript = await transcribeWithGroq(groqKey, samples, {
           onStage: (stage) => {
             if (runId !== runIdRef.current) return;
-            if (stage === 'download') {
-              setBusyText((previous) =>
-                previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
-              );
-            } else if (stage === 'load') {
-              setBusyText('Loading the speech model…');
-            } else {
-              setBusyText('Transcribing…');
-            }
-          },
-          onProgress: (progress) => {
-            if (runId !== runIdRef.current) return;
-            setBusyText(`Downloading the speech model… ${progress}%`);
+            setBusyText(
+              stage === 'fallback' ? 'Trying the other Groq speech model…' : 'Transcribing with Groq…',
+            );
           },
         });
         if (runId !== runIdRef.current) return;
         cleaned = sanitizeTranscript(transcript);
-        if (cleaned) break;
-        lastError = '';
-      } catch (transcribeError) {
-        console.error('[OpenWisper overlay] transcription failed:', transcribeError);
-        lastError =
-          transcribeError instanceof Error ? transcribeError.message : 'Please try again.';
+        if (!cleaned) {
+          showError('No speech found', 'Groq found no speech. Try again a little closer to the microphone.');
+          return;
+        }
+      } catch (groqError) {
+        if (runId !== runIdRef.current) return;
+        console.error('[OpenWisper overlay] Groq transcription failed:', groqError);
+        showError(
+          'Groq transcription failed',
+          groqError instanceof Error ? groqError.message : 'Please try again.',
+        );
+        return;
       }
-    }
+    } else {
+      setBusyText('Transcribing…');
+      const client = getClient();
+      const order: ModelId[] = prefsAtStart.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
 
-    if (runId !== runIdRef.current) return;
-
-    if (!cleaned) {
-      if (lastError) {
-        showError('Transcription failed', lastError);
-      } else {
-        showError('No speech found', 'Try again a little closer to the microphone.');
+      // Try the chosen model first. If it returns nothing (or fails), try the other
+      // small model once before reporting that no speech was found.
+      for (let index = 0; index < order.length; index += 1) {
+        if (runId !== runIdRef.current) return;
+        const model = MODELS[order[index]];
+        setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
+        try {
+          const transcript = await client.transcribe(samples, model.repo, model.language, {
+            onStage: (stage) => {
+              if (runId !== runIdRef.current) return;
+              if (stage === 'download') {
+                setBusyText((previous) =>
+                  previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
+                );
+              } else if (stage === 'load') {
+                setBusyText('Loading the speech model…');
+              } else {
+                setBusyText('Transcribing…');
+              }
+            },
+            onProgress: (progress) => {
+              if (runId !== runIdRef.current) return;
+              setBusyText(`Downloading the speech model… ${progress}%`);
+            },
+          });
+          if (runId !== runIdRef.current) return;
+          cleaned = sanitizeTranscript(transcript);
+          if (cleaned) break;
+          lastError = '';
+        } catch (transcribeError) {
+          console.error('[OpenWisper overlay] transcription failed:', transcribeError);
+          lastError =
+            transcribeError instanceof Error ? transcribeError.message : 'Please try again.';
+        }
       }
-      return;
+
+      if (runId !== runIdRef.current) return;
+
+      if (!cleaned) {
+        if (lastError) {
+          showError('Transcription failed', lastError);
+        } else {
+          showError('No speech found', 'Try again a little closer to the microphone.');
+        }
+        return;
+      }
     }
 
     const style = readPrefs().style;
@@ -1152,7 +1183,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
             <span className="ov-spinner" aria-hidden="true" />
             <div className="bar-text">
               <strong>{busyText}</strong>
-              <span>On device</span>
+              <span>{cleanGroqKey(settings?.groqApiKey) ? 'Groq' : 'On device'}</span>
             </div>
             <button
               type="button"

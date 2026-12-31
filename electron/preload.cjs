@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('localflowDesktop', {
   clearHistory: () => ipcRenderer.invoke('history:clear'),
   checkUpdate: () => ipcRenderer.invoke('updates:check'),
   openUpdate: (url) => ipcRenderer.invoke('updates:open', { url }),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', { url }),
   openStudio: () => ipcRenderer.send('app:open-studio'),
   hide: () => ipcRenderer.send('overlay:hide'),
 });

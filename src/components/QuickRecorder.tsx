@@ -8,6 +8,7 @@ import type { CleanupMode } from '../lib/cleanup';
 import { DEFAULT_MODEL, MODELS, isModelId } from '../lib/models';
 import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
+import { cleanGroqKey, readLocalGroqKey, transcribeWithGroq } from '../lib/groq';
 import { addHistory } from '../lib/history';
 
 type Phase = 'idle' | 'prompt' | 'requesting' | 'recording' | 'processing' | 'review' | 'error';
@@ -149,54 +150,93 @@ export function QuickRecorder() {
     setBothPhase('idle');
   }
 
+  async function readGroqKey(): Promise<string> {
+    if (api?.getSettings) {
+      try {
+        const current = await api.getSettings();
+        return cleanGroqKey(current?.groqApiKey);
+      } catch {
+        return '';
+      }
+    }
+    return readLocalGroqKey();
+  }
+
   async function transcribeSamples(runId: number, samples: Float32Array): Promise<void> {
     const prefs = readPrefs();
-    const order: ModelId[] = prefs.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
-    if (!clientRef.current) clientRef.current = new WhisperClient();
-    const client = clientRef.current;
-
     let cleaned = '';
     let lastError = '';
 
-    // Try the chosen model first. If it returns nothing (or fails), try the other
-    // small model once before reporting that no speech was found.
-    for (let index = 0; index < order.length; index += 1) {
-      if (runId !== runIdRef.current) return;
-      const model = MODELS[order[index]];
-      setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
+    const groqKey = await readGroqKey();
+    if (runId !== runIdRef.current) return;
+
+    if (groqKey) {
+      setBusyText('Transcribing with Groq…');
       try {
-        const transcript = await client.transcribe(samples, model.repo, model.language, {
+        const transcript = await transcribeWithGroq(groqKey, samples, {
           onStage: (stage) => {
             if (runId !== runIdRef.current) return;
-            if (stage === 'download') {
-              setBusyText((previous) =>
-                previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
-              );
-            } else if (stage === 'load') {
-              setBusyText('Loading the speech model…');
-            } else {
-              setBusyText('Transcribing…');
-            }
-          },
-          onProgress: (progress) => {
-            if (runId !== runIdRef.current) return;
-            setBusyText(`Downloading the speech model… ${progress}%`);
+            setBusyText(
+              stage === 'fallback' ? 'Trying the other Groq speech model…' : 'Transcribing with Groq…',
+            );
           },
         });
         if (runId !== runIdRef.current) return;
         cleaned = sanitizeTranscript(transcript);
-        if (cleaned) break;
-        lastError = '';
-      } catch (transcribeError) {
-        lastError = transcribeError instanceof Error ? transcribeError.message : 'Transcription failed.';
+        if (!cleaned) {
+          fail('Groq found no speech. Try again a little closer to the microphone.');
+          return;
+        }
+      } catch (groqError) {
+        if (runId !== runIdRef.current) return;
+        fail(groqError instanceof Error ? groqError.message : 'Groq transcription failed.');
+        return;
       }
-    }
+    } else {
+      const order: ModelId[] = prefs.modelId === 'quick' ? ['quick', 'global'] : ['global', 'quick'];
+      if (!clientRef.current) clientRef.current = new WhisperClient();
+      const client = clientRef.current;
 
-    if (runId !== runIdRef.current) return;
+      // Try the chosen model first. If it returns nothing (or fails), try the other
+      // small model once before reporting that no speech was found.
+      for (let index = 0; index < order.length; index += 1) {
+        if (runId !== runIdRef.current) return;
+        const model = MODELS[order[index]];
+        setBusyText(index === 0 ? 'Transcribing…' : 'Trying the other speech model…');
+        try {
+          const transcript = await client.transcribe(samples, model.repo, model.language, {
+            onStage: (stage) => {
+              if (runId !== runIdRef.current) return;
+              if (stage === 'download') {
+                setBusyText((previous) =>
+                  previous.startsWith('Downloading') ? previous : 'Getting the speech model…',
+                );
+              } else if (stage === 'load') {
+                setBusyText('Loading the speech model…');
+              } else {
+                setBusyText('Transcribing…');
+              }
+            },
+            onProgress: (progress) => {
+              if (runId !== runIdRef.current) return;
+              setBusyText(`Downloading the speech model… ${progress}%`);
+            },
+          });
+          if (runId !== runIdRef.current) return;
+          cleaned = sanitizeTranscript(transcript);
+          if (cleaned) break;
+          lastError = '';
+        } catch (transcribeError) {
+          lastError = transcribeError instanceof Error ? transcribeError.message : 'Transcription failed.';
+        }
+      }
 
-    if (!cleaned) {
-      fail(lastError || 'No speech was found.');
-      return;
+      if (runId !== runIdRef.current) return;
+
+      if (!cleaned) {
+        fail(lastError || 'No speech was found.');
+        return;
+      }
     }
 
     const styled = applyStyle(cleaned, prefs.style) || cleaned;

@@ -1,4 +1,5 @@
 import { APP_VERSION, checkForUpdates } from './updates';
+import { cleanGroqKey } from './groq';
 
 /**
  * Native Android bridge objects are added by the app WebView and by the
@@ -49,6 +50,7 @@ function parseSettings(raw: string | undefined): DesktopSettings {
     bubbleSize: 52,
     bubbleOpacity: 0.92,
     autoUpdate: true,
+    groqApiKey: '',
     historyCount: 0,
     shortcutLabel: '',
     platform: 'android',
@@ -68,6 +70,7 @@ function parseSettings(raw: string | undefined): DesktopSettings {
         ? Number(parsed.bubbleOpacity)
         : fallback.bubbleOpacity,
       autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : fallback.autoUpdate,
+      groqApiKey: cleanGroqKey(parsed.groqApiKey),
       historyCount: Number.isFinite(parsed.historyCount) ? Number(parsed.historyCount) : 0,
       version: APP_VERSION,
     };
@@ -183,6 +186,10 @@ export function installAndroidBridge(): void {
     checkUpdate: () => checkForUpdates(undefined),
     openUpdate: (url) => Promise.resolve(Boolean(safeCall(() => native.openUpdate?.(url)))),
     openStudio: () => undefined,
+    openExternal: (url) => {
+      if (native.openUrl) safeCall(() => native.openUrl!(url));
+      else window.open(url, '_blank', 'noopener');
+    },
     hide: () => undefined,
     moveBubble: (dx, dy) => native.moveBubble?.(dx, dy),
     getBubbleState: native.getBubbleState

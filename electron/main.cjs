@@ -49,7 +49,7 @@ const WINDOW_SIZES = Object.freeze({
   review: { width: 392, height: 216 },
   settings: { width: 372, height: 360 },
 });
-const DEFAULT_SETTINGS = Object.freeze({ bubbleSize: 52, bubbleOpacity: 0.92, autoUpdate: true });
+const DEFAULT_SETTINGS = Object.freeze({ bubbleSize: 52, bubbleOpacity: 0.92, autoUpdate: true, groqApiKey: '' });
 const MIN_BUBBLE_SIZE = 44;
 const MAX_BUBBLE_SIZE = 72;
 const MIN_OPACITY = 0.4;
@@ -130,6 +130,16 @@ function normalizeOpacity(value) {
   return Math.round(Math.min(MAX_OPACITY, Math.max(MIN_OPACITY, value)) * 100) / 100;
 }
 
+function normalizeGroqKey(value) {
+  if (typeof value !== 'string') return '';
+  let key = value.replace(/\\_/g, '_');
+  key = key.replace(/[\s\u200B-\u200F\u2060\uFEFF\u00A0"'`“”‘’<>]/g, '');
+  if (/^bearer/i.test(key)) key = key.slice(6);
+  const start = key.indexOf('gsk_');
+  if (start > 0) key = key.slice(start);
+  return key.replace(/[^\x21-\x7e]/g, '').slice(0, 300);
+}
+
 function loadSettings() {
   try {
     const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), 'utf8')) || {};
@@ -138,6 +148,7 @@ function loadSettings() {
       bubbleOpacity: normalizeOpacity(parsed.bubbleOpacity),
       autoUpdate:
         typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
+      groqApiKey: normalizeGroqKey(parsed.groqApiKey),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -222,6 +233,7 @@ function rendererSettings() {
     bubbleSize: settings.bubbleSize,
     bubbleOpacity: settings.bubbleOpacity,
     autoUpdate: settings.autoUpdate,
+    groqApiKey: settings.groqApiKey,
     historyCount: history.length,
     shortcutLabel: getShortcutLabel(),
     platform: process.platform,
@@ -267,6 +279,13 @@ function setSettingPatch(patch) {
       settings.autoUpdate = next;
       changed = true;
       autoUpdateEnabled = next;
+    }
+  }
+  if (patch.groqApiKey !== undefined) {
+    const next = normalizeGroqKey(patch.groqApiKey);
+    if (next !== settings.groqApiKey) {
+      settings.groqApiKey = next;
+      changed = true;
     }
   }
   if (changed) {
@@ -1032,6 +1051,20 @@ function setupIpc() {
   ipcMain.handle('desktop:set-settings', (event, patch) => {
     if (!isAppSender(event)) return null;
     return setSettingPatch(patch);
+  });
+
+  ipcMain.handle('app:open-external', async (event, payload) => {
+    if (!isAppSender(event) && !isOverlaySender(event)) return false;
+    const url = payload && typeof payload.url === 'string' ? payload.url : '';
+    if (!/^https:\/\/(console\.groq\.com\/keys|github\.com\/wayezmok-web\/open-wisper\/)/.test(url)) {
+      return false;
+    }
+    try {
+      await shell.openExternal(url);
+      return true;
+    } catch {
+      return false;
+    }
   });
 
   ipcMain.handle('overlay:insert', async (event, payload) => {

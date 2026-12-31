@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icons';
 import { clearHistory, loadHistory, onLocalHistoryChange } from '../lib/history';
 import { APP_VERSION, checkForUpdates, openUpdatePage } from '../lib/updates';
+import {
+  GROQ_CONSOLE_URL,
+  cleanGroqKey,
+  readLocalGroqKey,
+  verifyGroqKey,
+  writeLocalGroqKey,
+} from '../lib/groq';
 
 const AUTO_KEY = 'openwisper.autoUpdate.v1';
 
@@ -32,6 +39,10 @@ export function SettingsPanel() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bubbleState, setBubbleState] = useState<BubbleState | null>(null);
   const [bubbleBusy, setBubbleBusy] = useState(false);
+  const [browserKey, setBrowserKey] = useState<string>(readLocalGroqKey);
+  const [keyDraft, setKeyDraft] = useState<string | null>(null);
+  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [keySaving, setKeySaving] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const historyCountRef = useRef(-1);
   const autoCheckedRef = useRef(false);
@@ -49,6 +60,60 @@ export function SettingsPanel() {
     } catch {
       // Keep the last known state.
     }
+  }
+
+  const usingSettingsApi = Boolean(api?.getSettings);
+  const savedKey = cleanGroqKey(usingSettingsApi ? desktop?.groqApiKey ?? '' : browserKey);
+  const keyInput = keyDraft ?? savedKey;
+
+  async function saveKey(): Promise<void> {
+    const cleaned = cleanGroqKey(keyDraft ?? savedKey);
+    if (!cleaned) {
+      setKeyStatus({ ok: false, message: 'Paste your Groq API key first. Get a free key from console.groq.com/keys.' });
+      return;
+    }
+    setKeySaving(true);
+    try {
+      if (usingSettingsApi) {
+        const next = await api?.setSettings?.({ groqApiKey: cleaned });
+        if (next) applySettings(next);
+      } else {
+        writeLocalGroqKey(cleaned);
+        setBrowserKey(cleaned);
+      }
+      setKeyDraft(null);
+      const result = await verifyGroqKey(cleaned);
+      setKeyStatus({ ok: result.ok, message: result.message });
+    } catch {
+      setKeyStatus({ ok: false, message: 'The key could not be saved. Try again.' });
+    } finally {
+      setKeySaving(false);
+    }
+  }
+
+  async function removeKey(): Promise<void> {
+    setKeySaving(true);
+    try {
+      if (usingSettingsApi) {
+        const next = await api?.setSettings?.({ groqApiKey: '' });
+        if (next) applySettings(next);
+      } else {
+        writeLocalGroqKey('');
+        setBrowserKey('');
+      }
+      setKeyDraft(null);
+      setKeyStatus({ ok: true, message: 'Key removed. Speech now uses the local small model.' });
+    } finally {
+      setKeySaving(false);
+    }
+  }
+
+  function openKeyPage(): void {
+    if (api?.openExternal) {
+      api.openExternal(GROQ_CONSOLE_URL);
+      return;
+    }
+    window.open(GROQ_CONSOLE_URL, '_blank', 'noopener');
   }
 
   async function runCheck(): Promise<void> {
@@ -208,6 +273,51 @@ export function SettingsPanel() {
         <div className="settings-head">
           <span className="app-section-title">Settings</span>
           <span className="settings-version">v{desktop?.version || APP_VERSION}</span>
+        </div>
+
+        <div className="settings-groq">
+          <span className="settings-row">
+            <span>Groq speech</span>
+            <span className="settings-value">{savedKey ? 'On' : 'Off (local model)'}</span>
+          </span>
+          <input
+            type="password"
+            className="settings-key-input"
+            value={keyInput}
+            onChange={(event) => {
+              setKeyDraft(event.target.value);
+              setKeyStatus(null);
+            }}
+            placeholder="Paste your Groq API key (gsk_...)"
+            aria-label="Groq API key"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <div className="settings-key-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void saveKey()}
+              disabled={keySaving}
+            >
+              {keySaving ? 'Checking…' : 'Save key'}
+            </button>
+            {savedKey && (
+              <button type="button" className="btn" onClick={() => void removeKey()} disabled={keySaving}>
+                Remove key
+              </button>
+            )}
+            <button type="button" className="settings-link" onClick={openKeyPage}>
+              Get a free key
+            </button>
+          </div>
+          <p className={`settings-note${keyStatus && !keyStatus.ok ? ' is-error' : ''}`}>
+            {keyStatus
+              ? keyStatus.message
+              : savedKey
+                ? 'Groq is on. Your speech goes to Groq with your key.'
+                : 'Add a free Groq key to use Groq speech like Wispr. Without a key, speech uses the local small model on this device.'}
+          </p>
         </div>
 
         {bubbleState && (

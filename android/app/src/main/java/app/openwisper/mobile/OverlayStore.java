@@ -15,6 +15,7 @@ final class OverlayStore {
     private static final String KEY_BUBBLE_SIZE = "bubble_size";
     private static final String KEY_BUBBLE_OPACITY = "bubble_opacity";
     private static final String KEY_AUTO_UPDATE = "auto_update";
+    private static final String KEY_GROQ_KEY = "groq_api_key";
     private static final String KEY_BUBBLE_X = "bubble_x";
     private static final String KEY_BUBBLE_Y = "bubble_y";
     private static final String KEY_BUBBLE_ENABLED = "bubble_enabled";
@@ -44,12 +45,17 @@ final class OverlayStore {
         return prefs(context).getBoolean(KEY_AUTO_UPDATE, true);
     }
 
+    static String groqApiKey(Context context) {
+        return prefs(context).getString(KEY_GROQ_KEY, "");
+    }
+
     static JSONObject settingsJson(Context context) {
         JSONObject out = new JSONObject();
         try {
             out.put("bubbleSize", bubbleSize(context));
             out.put("bubbleOpacity", (double) bubbleOpacity(context));
             out.put("autoUpdate", autoUpdate(context));
+            out.put("groqApiKey", groqApiKey(context));
             out.put("historyCount", history(context).length());
         } catch (JSONException ignored) {
             // These keys cannot fail.
@@ -74,6 +80,11 @@ final class OverlayStore {
                 }
                 if (patch.has("autoUpdate")) {
                     editor.putBoolean(KEY_AUTO_UPDATE, patch.optBoolean("autoUpdate", true));
+                }
+                if (patch.has("groqApiKey")) {
+                    String key = patch.optString("groqApiKey", "").trim();
+                    if (key.length() > 300) key = key.substring(0, 300);
+                    editor.putString(KEY_GROQ_KEY, key);
                 }
                 editor.apply();
             } catch (JSONException ignored) {

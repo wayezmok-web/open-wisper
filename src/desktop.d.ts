@@ -5,6 +5,7 @@ declare global {
     bubbleSize: number;
     bubbleOpacity: number;
     autoUpdate: boolean;
+    groqApiKey: string;
     historyCount: number;
     shortcutLabel: string;
     platform: string;
@@ -66,6 +67,7 @@ declare global {
       bubbleSize?: number;
       bubbleOpacity?: number;
       autoUpdate?: boolean;
+      groqApiKey?: string;
     }) => Promise<DesktopSettings | null>;
     onCommand: (callback: (command: string) => void) => () => void;
     onSettings: (callback: (settings: DesktopSettings) => void) => () => void;
@@ -82,6 +84,7 @@ declare global {
     checkUpdate: () => Promise<UpdateInfo>;
     openUpdate: (url: string) => Promise<boolean>;
     openStudio: () => void;
+    openExternal?: (url: string) => void;
     hide: () => void;
     moveBubble?: (dx: number, dy: number) => void;
     getBubbleState?: () => Promise<BubbleState>;
