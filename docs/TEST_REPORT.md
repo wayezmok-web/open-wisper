@@ -6,7 +6,7 @@ Date: 31 December 2026
 
 - Linux cloud VM with no display server, no audio device and no AT-SPI bus.
 - UI tests ran against the built page in headless Chromium through the preview browser. In the mock bridge tests, `window.localflowDesktop` (desktop) or `window.localflowAndroid` (Android) was filled with test data. This checks the layout and data flow. It does not check the Electron main process, the Android WebView, the Android overlay window, the AT-SPI helper, xdotool insertion or real speech models.
-- Android APK built locally with Temurin JDK 21 and Android SDK 37 (platform 37.0, build-tools 37.0.0).
+- Android APK built locally with Temurin JDK 21 and Android SDK 37 (platform 37.0, build-tools 37.0.0), and by the GitHub release workflow.
 
 ## Passed
 
@@ -23,13 +23,15 @@ Date: 31 December 2026
   - Tapping the bubble after the drag shows the Use the microphone? bar and sends phase permission / bar.
   - Cancel returns to the bubble.
   - Holding the bubble for 550 ms opens the settings sheet (phase settings / settings) with Size, Opacity, Auto-update, Clipboard and Update.
-- Android APK (local build, `npm run android:apk`): `release/OpenWisper.apk`, 15,007,964 bytes, SHA-256 `6de9071e697fac2f236db88459080abcabd2a0d218edcfbc1f33fe8849af1c11`.
-  - Manifest: versionName 1.3.0, versionCode 3.
-  - Permissions include SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE and POST_NOTIFICATIONS.
-  - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone.
+- Android APK (local build, `npm run android:apk`, after the last native and page fixes): `release/OpenWisper.apk`, SHA-256 `023f3ad7080da45807470cad862bc0b96a3789d712fa07b77802be7870c174ba`.
+- Android APK from the release workflow (run 52902518695, commit bc1c5b4), uploaded to release v1.3.0: `OpenWisper.apk`, 14,921,855 bytes, SHA-256 `85e8066fd7c54e7d9bf9b40afaf21b38ca8b05763ed14000d08f82061d45acbf`.
+  - Manifest: versionName 1.3.0, versionCode 3, targetSdkVersion 37.
+  - Permissions include SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS and RECORD_AUDIO.
+  - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone (0x80).
   - Signing certificate SHA-256 `D6:3A:C2:13:AA:76:2A:16:AD:CD:4F:62:E9:44:16:94:0B:4B:14:07:CF:DD:7C:8B:40:85:10:4E:B0:D8:DC:89`, the same cert as the v1.0.0 APK.
-  - Contains `assets/public/overlay.html`, `assets/public/assets/androidBridge-*.js` and `studio-*.js`.
+  - Contains `assets/public/overlay.html`, `assets/public/assets/androidBridge-*.js`, `overlay-*.js` and `studio-*.js`.
   - The APK is not installed or run on a device or emulator.
+- Release v1.3.0 has the AppImage, deb, exe, dmg, mac zip and APK assets. The release is the latest release.
 
 ## Not tested here
 
