@@ -110,5 +110,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Openwisper $TAG" --notes "OpenWisper desktop app, Android app and Apple app." || true
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OpenWisper $TAG" --notes "OpenWisper desktop app, Android app and Apple app." || true
           gh release upload "$TAG" "OpenWisper-for-Apple.ipa" --clobber
