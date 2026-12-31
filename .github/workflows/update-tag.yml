@@ -19,4 +19,14 @@ jobs:
           git add .github/workflows/desktop-release.yml
           if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
           git commit -m "Update desktop-release default tag to v1.7.8"
-          git push
+          git push 2>&1 | tee /tmp/push.log
+          echo "EXIT:${PIPESTATUS[0]}" >> /tmp/push.log
+      - name: Save push log
+        if: always()
+        run: |
+          cp /tmp/push.log push-log.txt 2>/dev/null || true
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add push-log.txt 2>/dev/null || true
+          git commit -m "push log" 2>/dev/null || true
+          git push 2>/dev/null || true
