@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { Icon } from '../components/Icons';
 import { Waveform } from '../components/Waveform';
-import { startPcmRecording } from '../lib/pcmRecorder';
+import {
+  hasNativeRecorder,
+  prepareSpeechSamples,
+  startNativePcmRecording,
+  startPcmRecording,
+} from '../lib/pcmRecorder';
 import type { PcmRecording } from '../lib/pcmRecorder';
 import { applyStyle, sanitizeTranscript } from '../lib/cleanup';
 import type { CleanupMode } from '../lib/cleanup';
@@ -297,6 +302,44 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setBusyText('Transcribing…');
     setUiPhase('requesting');
 
+    if (hasNativeRecorder()) {
+      const { recording, reason } = startNativePcmRecording();
+      if (!recording) {
+        if (reason === 'permission') {
+          try {
+            await api.requestMicPermission();
+          } catch {
+            // The system permission prompt may not be available.
+          }
+          showError(
+            'Microphone permission needed',
+            'Allow microphone access for OpenWisper in your system settings, then tap the bubble again.',
+          );
+        } else {
+          showError(
+            'Microphone unavailable',
+            'The microphone could not start on this device. Check that no other app is using it and try again.',
+          );
+        }
+        return;
+      }
+      if (runId !== runIdRef.current || getPhase() !== 'requesting') {
+        recording.cancel();
+        return;
+      }
+      setMicAllowed(true);
+      pcmRef.current = recording;
+      analyserRef.current = null;
+      recStartRef.current = performance.now();
+      setElapsedMs(0);
+      if (timerIdRef.current !== null) window.clearInterval(timerIdRef.current);
+      timerIdRef.current = window.setInterval(() => {
+        setElapsedMs(performance.now() - recStartRef.current);
+      }, 100);
+      setUiPhase('listening');
+      return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia) {
       showError('Microphone unavailable', 'This system cannot record from a microphone here.');
       return;
@@ -443,11 +486,19 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       showError('No audio captured', 'Click the bubble, speak, then press Stop.');
       return;
     }
-    if (samples.length / 16000 < 0.35) {
+    const prepared = prepareSpeechSamples(samples);
+    if (prepared.silent) {
+      showError(
+        'No sound was recorded',
+        'The microphone recorded only silence. Check that nothing blocks the microphone, then try again.',
+      );
+      return;
+    }
+    if (prepared.durationSec < 0.35) {
       showError('That was too short', 'Click the bubble, say a sentence, then press Stop.');
       return;
     }
-    await runTranscription(samples, runId);
+    await runTranscription(prepared.samples, runId);
   }
 
   async function runTranscription(samples: Float32Array, runId: number): Promise<void> {
@@ -985,6 +1036,19 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   <Icon name="download" size={14} />
                   {updateBusy ? 'Checking…' : 'Update'}
                 </button>
+                {(api.turnOff || api.quitApp) && (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => {
+                      if (api.turnOff) api.turnOff();
+                      else api.quitApp?.();
+                    }}
+                  >
+                    <Icon name="power" size={14} />
+                    Turn off
+                  </button>
+                )}
               </div>
 
               {shownUpdate && (
@@ -1148,7 +1212,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
           <>
             <span className="rec-dot" aria-hidden="true" />
             <div className="bar-wave">
-              <Waveform phase="recording" analyserRef={analyserRef} />
+              <Waveform
+                phase="recording"
+                analyserRef={analyserRef}
+                levelSource={() => pcmRef.current?.getLevel?.() ?? 0}
+              />
             </div>
             <span
               className="bar-timer"

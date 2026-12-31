@@ -10,9 +10,13 @@ Date: 31 December 2026
 
 ## Passed
 
-- `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.5.0.
+- `npm run build` (`tsc --noEmit && vite build`): exit 0 at version 1.6.0.
 - `python3 scripts/atspi-context.py` on this VM prints `{"supported":false,"reason":"atspi-unavailable"}` and exits 0.
-- Main process harness (Node, fake Electron, `shots/bubble-main-harness.cjs`): passed at version 1.5.0 (bubble bounds, permissions, settings, auto-update, history, insert target restore, fallback, cleanup).
+- Main process harness (Node, fake Electron, `shots/bubble-main-harness.cjs`): passed at version 1.6.0 (bubble bounds, permissions, settings, auto-update, history, insert target restore, fallback, cleanup).
+- App window and overlay page in the preview browser (Android mock bridge) at version v1.6.0, with a mocked native recorder that returns 1.5 s of 16-bit PCM:
+  - The app settings panel shows **Turn off OpenWisper** with the note Stops the floating bubble and closes the app. Tapping it calls `turnOff`.
+  - The bubble settings sheet shows **Turn off**. Tapping it calls `turnOff`.
+  - Tapping the bubble starts the Android native recorder (`startNativeRecording`), then Stop calls `stopNativeRecording`. The decoded PCM was trimmed and normalized, sent to a mocked Groq endpoint, and the review box showed the transcript. This checks the JavaScript bridge path for the native recorder only. It does not run Android `AudioRecord` on a phone.
 - Cross-origin check from the VM: an OPTIONS preflight to `https://api.groq.com/openai/v1/audio/transcriptions` with `Origin: https://appassets.androidplatform.net` and `Access-Control-Request-Headers: authorization` returned 204 with `access-control-allow-origin: *`.
 - App window in the preview browser (Android mock bridge) at version v1.5.0:
   - Settings shows Groq speech Off (local model), a password input for the Groq API key, Save key and Get a free key.
@@ -27,7 +31,7 @@ Date: 31 December 2026
   - A pointer drag sends `moveBubble` deltas that sum to -60, -40 and does not start a recording.
   - Tapping the bubble after the drag shows the Use the microphone? bar.
   - Holding the bubble for 420 ms opens the settings sheet.
-- Android APK (local build, `npm run android:apk`): `release/OpenWisper.apk`, SHA-256 `2653f31284e520d9b8c2d6287f953da254e54c603595ec26a419b65416823e92`.
+- Android APK (local build, `npm run android:apk`): `release/OpenWisper.apk`, 14,932,227 bytes, SHA-256 `a3e2bb9f1ad13ce179925b69b114bb8a47eaac1924a450702b48258f9f4f1cfe`. Manifest versionName 1.6.0, versionCode 6. `classes6.dex` contains `NativeRecorder`, `startNativeRecording`, `stopNativeRecording`, `getNativeRecorderLevel`, `turnOff` and `closeIfOpen`. Page assets contain the Android bridge calls for the native recorder and turn off. Signing certificate SHA-256 `d63ac213aa762a16adcd4f62e94416940b4b1407cfdd7c8b4085104eb0d8dc89`.
 - Android APK from the release workflow (run 52906955805, commit b7918b0), uploaded to release v1.5.0: `OpenWisper.apk`, 14,926,615 bytes, SHA-256 `35114339172126030eec7e80cb290d10a01376430603d076862512ff7cf43e38`.
   - Manifest: versionName 1.5.0, versionCode 5, targetSdkVersion 37.
   - Service `app.openwisper.mobile.BubbleService` with foregroundServiceType microphone (0x80) and receiver `app.openwisper.mobile.BubbleBootReceiver` for BOOT_COMPLETED are present.
@@ -44,7 +48,8 @@ Date: 31 December 2026
 - Real Electron window behavior: launch on a desktop, show/hide timing, focus handoff, window resize, multi-monitor placement and display scaling.
 - The AppImage, deb, exe, dmg and zip were built by the release workflow, not installed or opened.
 - Real AT-SPI focus detection on GNOME, KDE, X11 or Wayland, and real xdotool focus restore plus paste into other apps.
-- Real microphone input, raw PCM capture in a browser or Android WebView, local speech models, and CPU/RAM use.
+- Real microphone input, raw PCM capture in a browser or Android WebView, Android `AudioRecord` in the new native recorder, local speech models, silence trimming and volume normalization on real speech, and CPU/RAM use.
+- Tapping Turn off on a real phone: that the bubble service stops, the notification goes away, the app closes, and the bubble stays off until the app is opened again.
 - Windows and macOS installers and behavior (the text-field watcher is not implemented there).
 - Android runtime permission dialogs, the display-over-other-apps screen, the battery optimization dialog, the foreground service, the overlay WebView, the overlay window, touch dragging on a phone, the gear and settings sheet on a phone, the Android keyboard in review, and the bubble service notification.
 - Starting the bubble again when the app opens, keeping it alive after the app is closed, and starting it after a phone restart.

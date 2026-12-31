@@ -10,15 +10,19 @@ import android.provider.Settings;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
+import java.lang.ref.WeakReference;
+
 public class MainActivity extends BridgeActivity {
     static final int REQUEST_START_BUBBLE = 4601;
 
+    private static WeakReference<MainActivity> current = new WeakReference<>(null);
     private boolean pendingStartOnResume = false;
     private boolean firstResume = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        current = new WeakReference<>(this);
         EdgeToEdge.enable(this);
         OpenWisperBridge bridge = new OpenWisperBridge(this, getBridge().getWebView());
         getBridge().getWebView().addJavascriptInterface(bridge, "localflowAndroid");
@@ -27,6 +31,42 @@ public class MainActivity extends BridgeActivity {
 
     private boolean hasMic() {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (current.get() == this) current = new WeakReference<>(null);
+        super.onDestroy();
+    }
+
+    /** Turn the whole app off: no bubble, no notification, app closed. */
+    static void turnOffAndClose(MainActivity activity) {
+        OverlayStore.setBubbleEnabled(activity, false);
+        NativeRecorder.cancel();
+        try {
+            activity.stopService(new Intent(activity, BubbleService.class));
+        } catch (Exception ignored) {
+            // The bubble may not be running.
+        }
+        try {
+            activity.finishAndRemoveTask();
+        } catch (Exception ignored) {
+            activity.finish();
+        }
+    }
+
+    /** Close the app window when the bubble turns the app off. */
+    static void closeIfOpen() {
+        MainActivity activity = current.get();
+        if (activity == null || activity.isFinishing()) return;
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing()) return;
+            try {
+                activity.finishAndRemoveTask();
+            } catch (Exception ignored) {
+                activity.finish();
+            }
+        });
     }
 
     void openOverlaySettings() {

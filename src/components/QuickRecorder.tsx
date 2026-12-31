@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icons';
 import { Waveform } from './Waveform';
-import { startPcmRecording } from '../lib/pcmRecorder';
+import {
+  hasNativeRecorder,
+  prepareSpeechSamples,
+  startNativePcmRecording,
+  startPcmRecording,
+} from '../lib/pcmRecorder';
 import type { PcmRecording } from '../lib/pcmRecorder';
 import { applyStyle, sanitizeTranscript } from '../lib/cleanup';
 import type { CleanupMode } from '../lib/cleanup';
@@ -258,6 +263,38 @@ export function QuickRecorder() {
     setBusyText('Transcribing…');
     setBothPhase('requesting');
 
+    if (hasNativeRecorder()) {
+      const { recording, reason } = startNativePcmRecording();
+      if (!recording) {
+        if (reason === 'permission') {
+          try {
+            await api?.requestMicPermission?.();
+          } catch {
+            // The system permission prompt may not be available.
+          }
+          fail('Allow the microphone for OpenWisper, then tap the mic again.');
+        } else {
+          fail('The microphone could not start. Check that no other app is using it.');
+        }
+        return;
+      }
+      if (runId !== runIdRef.current || getPhase() !== 'requesting') {
+        recording.cancel();
+        return;
+      }
+      setMicAllowedLocal(true);
+      pcmRef.current = recording;
+      analyserRef.current = null;
+      recStartRef.current = performance.now();
+      setElapsedMs(0);
+      if (timerIdRef.current !== null) window.clearInterval(timerIdRef.current);
+      timerIdRef.current = window.setInterval(() => {
+        setElapsedMs(performance.now() - recStartRef.current);
+      }, 100);
+      setBothPhase('recording');
+      return;
+    }
+
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       fail('This device cannot record audio here.');
       return;
@@ -340,11 +377,16 @@ export function QuickRecorder() {
       fail('No audio was captured.');
       return;
     }
-    if (samples.length / 16000 < 0.35) {
+    const prepared = prepareSpeechSamples(samples);
+    if (prepared.silent) {
+      fail('Only silence was recorded. Check that nothing blocks the microphone, then try again.');
+      return;
+    }
+    if (prepared.durationSec < 0.35) {
       fail('That was too short.');
       return;
     }
-    void transcribeSamples(runId, samples);
+    void transcribeSamples(runId, prepared.samples);
   }
 
   async function confirmAndCopy(): Promise<void> {
@@ -437,7 +479,11 @@ export function QuickRecorder() {
           <div className="quick-row">
             <span className="quick-dot" aria-hidden="true" />
             <div className="quick-wave">
-              <Waveform phase="recording" analyserRef={analyserRef} />
+              <Waveform
+                phase="recording"
+                analyserRef={analyserRef}
+                levelSource={() => pcmRef.current?.getLevel?.() ?? 0}
+              />
             </div>
             <span className="quick-timer">{formatTimer(elapsedMs)}</span>
             <button type="button" className="quick-icon-btn" onClick={close} aria-label="Cancel recording">

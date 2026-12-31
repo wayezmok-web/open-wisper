@@ -151,6 +151,32 @@ public class OpenWisperBridge {
     }
 
     @JavascriptInterface
+    public String startNativeRecording() {
+        return NativeRecorder.startResult(activity);
+    }
+
+    @JavascriptInterface
+    public String stopNativeRecording() {
+        return NativeRecorder.stop();
+    }
+
+    @JavascriptInterface
+    public void cancelNativeRecording() {
+        NativeRecorder.cancel();
+    }
+
+    @JavascriptInterface
+    public double getNativeRecorderLevel() {
+        return NativeRecorder.level();
+    }
+
+    @JavascriptInterface
+    public void turnOff() {
+        OverlayStore.setBubbleEnabled(activity, false);
+        new Handler(Looper.getMainLooper()).post(() -> MainActivity.turnOffAndClose(activity));
+    }
+
+    @JavascriptInterface
     public String startBubble() {
         OverlayStore.setBubbleEnabled(activity, true);
         if (!Settings.canDrawOverlays(activity)) {

@@ -27,6 +27,11 @@ interface AndroidNative {
   stopBubble?: () => string;
   openBubbleSettings?: () => void;
   requestBatteryExemption?: () => void;
+  startNativeRecording?: () => string;
+  stopNativeRecording?: () => string;
+  cancelNativeRecording?: () => void;
+  getNativeRecorderLevel?: () => number;
+  turnOff?: () => void;
 }
 
 declare global {
@@ -209,6 +214,42 @@ export function installAndroidBridge(): void {
     requestBatteryExemption: native.requestBatteryExemption
       ? () => {
           safeCall(() => native.requestBatteryExemption!());
+        }
+      : undefined,
+    startNativeRecording: native.startNativeRecording
+      ? () => {
+          const raw = safeCall(() => native.startNativeRecording!());
+          if (!raw) return { ok: false, reason: 'unavailable' };
+          try {
+            const parsed = JSON.parse(raw) as { ok?: boolean; reason?: string };
+            return { ok: Boolean(parsed.ok), reason: parsed.reason || '' };
+          } catch {
+            return { ok: false, reason: 'unavailable' };
+          }
+        }
+      : undefined,
+    stopNativeRecording: native.stopNativeRecording
+      ? () => {
+          const raw = safeCall(() => native.stopNativeRecording!());
+          if (!raw) return { ok: false, message: 'No audio was captured.' };
+          try {
+            return JSON.parse(raw) as NativeRecorderStopResult;
+          } catch {
+            return { ok: false, message: 'The recording could not be read.' };
+          }
+        }
+      : undefined,
+    cancelNativeRecording: native.cancelNativeRecording
+      ? () => {
+          safeCall(() => native.cancelNativeRecording!());
+        }
+      : undefined,
+    getNativeRecorderLevel: native.getNativeRecorderLevel
+      ? () => Number(safeCall(() => native.getNativeRecorderLevel!()) ?? 0)
+      : undefined,
+    turnOff: native.turnOff
+      ? () => {
+          safeCall(() => native.turnOff!());
         }
       : undefined,
   };

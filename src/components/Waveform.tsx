@@ -6,6 +6,8 @@ export type WavePhase = 'idle' | 'requesting' | 'recording' | 'processing';
 interface WaveformProps {
   phase: WavePhase;
   analyserRef: RefObject<AnalyserNode | null>;
+  /** Live level 0 to 1 for recorders that have no analyser (Android native). */
+  levelSource?: () => number;
 }
 
 const BAR_COUNT = 52;
@@ -21,8 +23,10 @@ const IDLE_HEIGHTS = Array.from({ length: BAR_COUNT }, (_, index) => {
  * while recording. Drawing is kept inside requestAnimationFrame so React does
  * not re-render on every audio frame.
  */
-export function Waveform({ phase, analyserRef }: WaveformProps) {
+export function Waveform({ phase, analyserRef, levelSource }: WaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const levelSourceRef = useRef(levelSource);
+  levelSourceRef.current = levelSource;
   const levelsRef = useRef<number[]>(IDLE_HEIGHTS.map((value) => value * 0.38));
   const dimsRef = useRef({ width: 0, height: 0, dpr: 1 });
   const frameRef = useRef(0);
@@ -73,6 +77,9 @@ export function Waveform({ phase, analyserRef }: WaveformProps) {
             const c = frequencyData[Math.min(usable - 1, bin + 2)] ?? a;
             const average = (a + b + c) / 3 / 255;
             value = Math.pow(average, 1.35) * 2.1;
+          } else if (levelSourceRef.current) {
+            const level = Math.max(0, Math.min(1, Number(levelSourceRef.current()) || 0));
+            value = Math.min(1, level * 3.2) * (0.35 + 0.65 * idle);
           }
           target = Math.max(0.05, Math.min(1, value));
           color = '#FF744B';

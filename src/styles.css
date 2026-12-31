@@ -2195,7 +2195,6 @@ h1 {
   gap: 14px;
   margin-top: 2px;
 }
-
 .settings-auto {
   display: inline-flex;
   align-items: center;
@@ -2223,6 +2222,29 @@ h1 {
 
 .settings-note.is-error {
   color: var(--accent-strong);
+}
+
+.settings-turn-off {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-turn-off .btn {
+  align-self: flex-start;
+}
+
+.btn-turn-off {
+  border-color: #e0b3a6;
+  color: var(--accent-strong);
+}
+
+.btn-turn-off:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
 }
 
 .settings-link {

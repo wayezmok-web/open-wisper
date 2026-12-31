@@ -439,6 +439,23 @@ export function SettingsPanel() {
             )}
           </p>
         )}
+
+        {(api?.turnOff || api?.quitApp) && (
+          <div className="settings-turn-off">
+            <button
+              type="button"
+              className="btn btn-turn-off"
+              onClick={() => {
+                if (api?.turnOff) api.turnOff();
+                else api?.quitApp?.();
+              }}
+            >
+              <Icon name="power" size={15} />
+              Turn off OpenWisper
+            </button>
+            <p className="settings-note">Stops the floating bubble and closes the app.</p>
+          </div>
+        )}
       </div>
 
       <div className="app-history settings-history">

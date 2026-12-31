@@ -135,6 +135,7 @@ public class BubbleService extends Service {
 
     @Override
     public void onDestroy() {
+        NativeRecorder.cancel();
         running = false;
         instance = null;
         if (webView != null) {
@@ -542,6 +543,36 @@ public class BubbleService extends Service {
         @JavascriptInterface
         public void ready() {
             mainHandler.post(() -> applyView("bubble", "idle"));
+        }
+
+        @JavascriptInterface
+        public String startNativeRecording() {
+            return NativeRecorder.startResult(BubbleService.this);
+        }
+
+        @JavascriptInterface
+        public String stopNativeRecording() {
+            return NativeRecorder.stop();
+        }
+
+        @JavascriptInterface
+        public void cancelNativeRecording() {
+            NativeRecorder.cancel();
+        }
+
+        @JavascriptInterface
+        public double getNativeRecorderLevel() {
+            return NativeRecorder.level();
+        }
+
+        @JavascriptInterface
+        public void turnOff() {
+            mainHandler.post(() -> {
+                OverlayStore.setBubbleEnabled(BubbleService.this, false);
+                NativeRecorder.cancel();
+                MainActivity.closeIfOpen();
+                stopSelf();
+            });
         }
 
         @JavascriptInterface

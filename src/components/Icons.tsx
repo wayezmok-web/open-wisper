@@ -17,6 +17,7 @@ export type IconName =
   | 'cloud-off'
   | 'audio'
   | 'settings'
+  | 'power'
   | 'arrow-down'
   | 'arrow-right';
 
@@ -116,6 +117,12 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M4 12h16" />
       <path d="m13.5 5.5 6.5 6.5-6.5 6.5" />
+    </>
+  ),
+  power: (
+    <>
+      <path d="M12 3v9" />
+      <path d="M7.2 6.2a7.5 7.5 0 1 0 9.6 0" />
     </>
   ),
 };

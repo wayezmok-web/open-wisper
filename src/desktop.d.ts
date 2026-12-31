@@ -37,6 +37,20 @@ declare global {
     enabled?: boolean;
   }
 
+  interface NativeRecorderStartResult {
+    ok: boolean;
+    reason?: string;
+  }
+
+  interface NativeRecorderStopResult {
+    ok: boolean;
+    base64?: string;
+    sampleRate?: number;
+    bytes?: number;
+    peak?: number;
+    message?: string;
+  }
+
   interface UpdateInfo {
     ok: boolean;
     current: string;
@@ -92,6 +106,12 @@ declare global {
     stopBubble?: () => Promise<BubbleState>;
     openBubbleSettings?: () => void;
     requestBatteryExemption?: () => void;
+    startNativeRecording?: () => NativeRecorderStartResult;
+    stopNativeRecording?: () => NativeRecorderStopResult;
+    cancelNativeRecording?: () => void;
+    getNativeRecorderLevel?: () => number;
+    turnOff?: () => void;
+    quitApp?: () => void;
   }
 
   interface Window {

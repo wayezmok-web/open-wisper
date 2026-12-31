@@ -1169,6 +1169,11 @@ function setupIpc() {
   ipcMain.on('app:open-studio', (event) => {
     if (isOverlaySender(event)) openStudio();
   });
+
+  ipcMain.on('app:quit', (event) => {
+    if (!isAppSender(event) && !isOverlaySender(event)) return;
+    app.quit();
+  });
 }
 
 /* ---------- App lifecycle ---------- */

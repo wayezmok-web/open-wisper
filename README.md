@@ -26,7 +26,8 @@ In the Android app, tap **Show floating bubble** in Settings. Android asks for t
 - Edit the text and tap **Copy**. Then paste it into the app you are using.
 - Tap the small gear on the bubble to open its settings: size, opacity, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings.
 - If the bubble disappears when you close the app, tap **Allow background use** in the app. Then allow battery use without limits for OpenWisper in your phone settings.
-- Tap **Hide floating bubble** in the app to close the bubble.
+- Tap **Hide floating bubble** in the app to close the bubble for now.
+- Tap **Turn off** in the bubble settings, or **Turn off OpenWisper** in the app, to stop the bubble and close the app. Open the app again to use it again.
 
 The bubble starts again when you open the app. It also starts after a phone restart if you left it on. The bubble downloads the speech model once (about 27 MB). The bubble and the app share one clipboard history.
 
@@ -34,7 +35,7 @@ The bubble starts again when you open the app. It also starts after a phone rest
 
 The main window opens at start and contains only:
 
-- **Settings**: Groq speech key (optional), bubble size from 44 to 72 px, bubble opacity from 40% to 100%, **Update** and **Auto-update**.
+- **Settings**: Groq speech key (optional), bubble size from 44 to 72 px, bubble opacity from 40% to 100%, **Update**, **Auto-update** and **Turn off OpenWisper**.
 - **Clipboard**: every transcription the app has produced, including declined ones, saved locally, newest first, with copy and clear. Later edits replace the saved take. The list keeps up to 500 texts.
 
 The same settings are also in the bubble sheet: right-click the bubble, or use the tray menu entries **Settings…**, **Clipboard history…** and **Check for updates…**.
@@ -70,7 +71,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Linux: `.AppImage` and `.deb`
 - Android: `.apk`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.5.0_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.6.0_amd64.deb`.
 
 ## Linux requirements
 
@@ -93,6 +94,8 @@ sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core xdotool
 ## Speech and microphone
 
 The app uses a small English speech model (about 27 MB) that runs on your device. It downloads once and is cached. The first time you press record, a small **Use the microphone?** prompt asks for microphone permission. On macOS the system prompt appears; on Android, Android asks for microphone permission.
+
+On Android, the app and the bubble record the microphone with Android's own recorder, not the WebView audio path. OpenWisper trims silence at the start and end, raises quiet speech, and normalizes the volume before it sends the audio to the speech model. If the recording has no sound, the app shows a message about silence so you can check the microphone.
 
 ### Groq speech
 
@@ -158,7 +161,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper.apk`. The Android app has the settings and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.5.0 and Android version code 5. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.6.0 and Android version code 6. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ## Permissions for auto-paste
 
