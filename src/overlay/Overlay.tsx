@@ -17,6 +17,15 @@ import { WhisperClient } from '../lib/transcribeClient';
 import { cleanGroqKey, transcribeWithGroq } from '../lib/groq';
 import { LANGUAGES, normalizeLanguage } from '../lib/languages';
 import { readLocalWisprPrefs, shapeTranscript } from '../lib/wispr';
+import {
+  ATRIUM_VOICE_LANGS,
+  askAtrium,
+  getSpeechVoices,
+  normalizeAtriumPrefs,
+  speakAtrium,
+  stopAtriumSpeech,
+} from '../lib/atrium';
+import type { SpeechVoiceOption } from '../lib/atrium';
 
 type UiPhase = Exclude<OverlayPhase, 'settings'>;
 type SettingsSection = 'main' | 'history';
@@ -125,7 +134,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedReview, setCopiedReview] = useState(false);
+  const [atriumAnswer, setAtriumAnswer] = useState(false);
+  const [atriumVoices, setAtriumVoices] = useState<SpeechVoiceOption[]>([]);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [installPermission, setInstallPermission] = useState<boolean | null>(null);
+  const [updateState, setUpdateState] = useState<AndroidUpdateState | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
 
   const streamRef = useRef<MediaStream | null>(null);
@@ -146,7 +159,15 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const time = formatTimer(elapsedMs);
   const bubbleSize = settings?.bubbleSize ?? 52;
   const bubbleOpacity = settings?.bubbleOpacity ?? 0.92;
+  const bubbleShape = settings?.bubbleShape ?? 'rounded';
+  const bubbleColor = settings?.bubbleColor ?? '';
   const language = normalizeLanguage(settings?.language);
+  const atrium = normalizeAtriumPrefs(settings);
+  const atriumVoiceChoices = atriumVoices.filter((voice) =>
+    voice.lang.toLowerCase().startsWith(atrium.atriumVoiceLang.slice(0, 2).toLowerCase()),
+  );
+  const voiceChoices = atriumVoiceChoices.length ? atriumVoiceChoices : atriumVoices;
+  const hasSavedVoice = voiceChoices.some((voice) => voice.name === atrium.atriumVoiceName);
   const sentPhase: OverlayPhase = settingsSection ? 'settings' : phase;
   const view: 'bubble' | 'bar' | 'review' | 'settings' = settingsSection
     ? 'settings'
@@ -212,7 +233,9 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   }
 
   function clearReview(): void {
+    stopAtriumSpeech();
     setReviewText('');
+    setAtriumAnswer(false);
     reviewHistoryIdRef.current = null;
     reviewOriginalRef.current = '';
     setFallback(null);
@@ -239,11 +262,103 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
+  async function refreshInstallPermission(): Promise<void> {
+    if (api.platform !== 'android' || !api.canInstallUpdates) return;
+    try {
+      setInstallPermission(await api.canInstallUpdates());
+    } catch {
+      // Keep the last known state.
+    }
+  }
+
+  async function refreshUpdateState(): Promise<void> {
+    if (api.platform !== 'android' || !api.getUpdateState) return;
+    try {
+      const state = await api.getUpdateState();
+      if (!state) return;
+      setUpdateState(state);
+      if (state.state === 'downloading' || state.state === 'installing' || state.state === 'confirm') {
+        setUpdateInfo((previous) =>
+          previous
+            ? { ...previous, installing: true, message: state.message || 'Updating…' }
+            : previous,
+        );
+      } else if (state.state === 'error') {
+        setUpdateInfo((previous) =>
+          previous
+            ? {
+                ...previous,
+                ok: false,
+                installing: false,
+                message: undefined,
+                error: state.message || 'The update failed.',
+              }
+            : previous,
+        );
+      } else if (state.state === 'up_to_date') {
+        setUpdateInfo((previous) =>
+          previous
+            ? {
+                ...previous,
+                updateAvailable: false,
+                installing: false,
+                message: state.message || 'OpenWisper is already up to date.',
+              }
+            : previous,
+        );
+      } else if (state.state === 'installed') {
+        setUpdateInfo((previous) =>
+          previous
+            ? {
+                ...previous,
+                installing: false,
+                updateAvailable: false,
+                message: state.message || 'Update installed. OpenWisper will restart.',
+              }
+            : previous,
+        );
+      }
+    } catch {
+      // Keep the last known state.
+    }
+  }
+
   async function checkUpdates(): Promise<void> {
     setUpdateBusy(true);
     try {
       const info = await api.checkUpdate();
       setUpdateInfo(info);
+      if (api.platform === 'android' && info.ok && info.updateAvailable) {
+        const allowed = api.canInstallUpdates ? await api.canInstallUpdates() : true;
+        setInstallPermission(allowed);
+        if (!allowed) {
+          setUpdateInfo({
+            ...info,
+            message: 'Turn on Let app install other apps, then tap Update again.',
+          });
+          if (api.promptInstallPermission) api.promptInstallPermission();
+          else api.openInstallPermissionSettings?.();
+          return;
+        }
+        if (api.installUpdate && info.apkUrl) {
+          const started = await api.installUpdate(info.apkUrl, info.latest || '');
+          if (started.ok) {
+            setUpdateInfo({
+              ...info,
+              installing: true,
+              message: started.message || 'Downloading update…',
+            });
+          } else {
+            setUpdateInfo({
+              ...info,
+              installing: false,
+              error: started.message || 'The update did not start.',
+            });
+          }
+        } else {
+          void api.openUpdate(info.url || '');
+        }
+      }
     } catch {
       setUpdateInfo({ ok: false, current: '', error: 'Could not check for updates.' });
     } finally {
@@ -251,13 +366,31 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
+  useEffect(() => {
+    const updateVoices = () => setAtriumVoices(getSpeechVoices());
+    updateVoices();
+    const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
+    if (synth) synth.addEventListener('voiceschanged', updateVoices);
+    return () => {
+      if (synth) synth.removeEventListener('voiceschanged', updateVoices);
+    };
+  }, []);
+
   // Subscribe to commands and settings from the Electron main process.
   useEffect(() => {
     let active = true;
     const offCommand = api.onCommand((command) => commandHandlerRef.current(command));
     const offSettings = api.onSettings((next) => {
       if (next) setSettings(next);
+      void refreshInstallPermission();
+      void refreshUpdateState();
     });
+    const refreshUpdateInfo = () => {
+      void refreshInstallPermission();
+      void refreshUpdateState();
+    };
+    window.addEventListener('focus', refreshUpdateInfo);
+    document.addEventListener('visibilitychange', refreshUpdateInfo);
 
     api
       .getSettings()
@@ -265,14 +398,28 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
         if (active && next) setSettings(next);
       })
       .catch(() => undefined);
+    void refreshInstallPermission();
+    void refreshUpdateState();
     api.ready();
 
     return () => {
       active = false;
       offCommand?.();
       offSettings?.();
+      window.removeEventListener('focus', refreshUpdateInfo);
+      document.removeEventListener('visibilitychange', refreshUpdateInfo);
     };
   }, [api]);
+
+  useEffect(() => {
+    if (api.platform !== 'android' || !updateInfo?.installing) return;
+    void refreshUpdateState();
+    const id = window.setInterval(() => {
+      void refreshUpdateState();
+    }, 700);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, updateInfo?.installing]);
 
   // Tell the main process which shape the overlay window needs.
   useEffect(() => {
@@ -287,6 +434,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       stopTimer();
       runIdRef.current += 1;
       abortRecorder();
+      stopAtriumSpeech();
       clientRef.current?.dispose();
       clientRef.current = null;
     };
@@ -519,6 +667,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       spellings: settings?.spellings ?? localWispr.spellings,
       speechModel: settings?.speechModel ?? localWispr.speechModel,
       textModel: settings?.textModel ?? localWispr.textModel,
+      chatModel: settings?.chatModel ?? localWispr.chatModel,
     };
 
     if (groqKey) {
@@ -608,6 +757,28 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       }
     }
 
+    const atriumAtStart = normalizeAtriumPrefs(settings);
+    if (atriumAtStart.atriumUnlocked && atriumAtStart.atriumEnabled) {
+      setBusyText('Asking Atrium…');
+      try {
+        const answer = await askAtrium(cleaned, atriumAtStart, groqKey, wispr.chatModel);
+        if (runId !== runIdRef.current) return;
+        if (answer.refreshToken) updateSetting({ atriumRefreshToken: answer.refreshToken });
+        setReviewText(answer.reply);
+        setAtriumAnswer(true);
+        setUiPhase('review');
+        if (atriumAtStart.atriumSpeak) speakAtrium(answer.reply, atriumAtStart);
+        return;
+      } catch (atriumError) {
+        if (runId !== runIdRef.current) return;
+        showError(
+          'Atrium did not answer',
+          atriumError instanceof Error ? atriumError.message : 'Please try again.',
+        );
+        return;
+      }
+    }
+
     const style = prefsAtStart.style;
     let styled: string;
     try {
@@ -633,19 +804,24 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     if (runId !== runIdRef.current) return;
 
     // Keep every dictation in the local clipboard history, even if it is declined.
+    // Save it while the text is inserted so it does not add delay.
     reviewOriginalRef.current = styled;
     reviewHistoryIdRef.current = null;
-    try {
-      if (typeof api.addHistory === 'function') {
-        const item = await api.addHistory(styled);
-        if (item && typeof item.id === 'string') reviewHistoryIdRef.current = item.id;
+    // Start the insert first. On desktop, history can save at the same time.
+    const deliveryTask = deliverText(styled, runId);
+    const historyTask = (async () => {
+      try {
+        if (typeof api.addHistory === 'function') {
+          const item = await api.addHistory(styled);
+          if (item && typeof item.id === 'string') reviewHistoryIdRef.current = item.id;
+        }
+      } catch {
+        // History is best-effort; the review can continue without it.
       }
-    } catch {
-      // History is best-effort; the review can continue without it.
-    }
-    if (runId !== runIdRef.current) return;
+    })();
 
-    await deliverText(styled, runId);
+    await deliveryTask;
+    await historyTask;
   }
 
   // Send the text straight into the text box. If that fails, it is copied.
@@ -790,6 +966,8 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setSettingsSection(section);
     setUpdateInfo(null);
     void refreshHistory();
+    void refreshInstallPermission();
+    void refreshUpdateState();
     if (runUpdate) void checkUpdates();
   }
 
@@ -802,8 +980,21 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   function updateSetting(patch: {
     bubbleSize?: number;
     bubbleOpacity?: number;
+    bubbleShape?: string;
+    bubbleColor?: string;
     autoUpdate?: boolean;
     language?: string;
+    atriumUnlocked?: boolean;
+    atriumEnabled?: boolean;
+    atriumGatewayUrl?: string;
+    atriumEmail?: string;
+    atriumRefreshToken?: string;
+    atriumSpeak?: boolean;
+    atriumVoiceLang?: string;
+    atriumVoiceName?: string;
+    atriumVoiceVolume?: number;
+    atriumVoiceRate?: number;
+    atriumVoicePitch?: number;
   }): void {
     setSettings((previous) => (previous ? { ...previous, ...patch } : previous));
     void api.setSettings(patch).then((next) => {
@@ -939,6 +1130,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
         <button
           type="button"
           className={`bubble${api.moveBubble ? ' is-draggable' : ''}`}
+          style={{
+            borderRadius:
+              bubbleShape === 'circle' ? '50%' : bubbleShape === 'square' ? '8px' : '28%',
+            background: bubbleColor || undefined,
+          }}
           onClick={onBubbleClick}
           onPointerDown={onBubblePointerDown}
           onPointerMove={onBubblePointerMove}
@@ -968,7 +1164,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
             aria-label="Bubble settings"
             title="Settings"
           >
-            <Icon name="settings" size={12} />
+            <Icon name="settings" size={13} />
           </button>
         )}
       </div>
@@ -1058,6 +1254,39 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
               </label>
 
               <label className="setting setting-select-row">
+                <span>Shape</span>
+                <select
+                  className="setting-select"
+                  value={bubbleShape}
+                  onChange={(event) => updateSetting({ bubbleShape: event.target.value })}
+                  aria-label="Bubble shape"
+                >
+                  <option value="rounded">Rounded</option>
+                  <option value="circle">Circle</option>
+                  <option value="square">Square</option>
+                </select>
+              </label>
+
+              <label className="setting setting-select-row">
+                <span>Color</span>
+                <input
+                  type="color"
+                  value={bubbleColor || '#1b2429'}
+                  onChange={(event) => updateSetting({ bubbleColor: event.target.value })}
+                  aria-label="Bubble color"
+                />
+              </label>
+              {bubbleColor && (
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => updateSetting({ bubbleColor: '' })}
+                >
+                  Use default color
+                </button>
+              )}
+
+              <label className="setting setting-select-row">
                 <span>Language</span>
                 <select
                   className="setting-select"
@@ -1073,15 +1302,170 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                 </select>
               </label>
 
+              {atrium.atriumUnlocked && (
+                <div className="settings-atrium-sheet">
+                  <label className="setting toggle-row">
+                    <span>Atrium voice</span>
+                    <input
+                      type="checkbox"
+                      checked={atrium.atriumEnabled}
+                      onChange={(event) => updateSetting({ atriumEnabled: event.target.checked })}
+                      aria-label="Atrium voice"
+                    />
+                  </label>
+                  {atrium.atriumEnabled && (
+                    <>
+                      <p className="sheet-note">
+                        Tap the bubble and speak. Let Atrium answer and read the reply aloud.
+                      </p>
+                      <label className="setting toggle-row">
+                        <span>Speak replies</span>
+                        <input
+                          type="checkbox"
+                          checked={atrium.atriumSpeak}
+                          onChange={(event) => updateSetting({ atriumSpeak: event.target.checked })}
+                          aria-label="Atrium speak replies"
+                        />
+                      </label>
+                      <label className="setting setting-select-row">
+                        <span>Voice language</span>
+                        <select
+                          className="setting-select"
+                          value={atrium.atriumVoiceLang}
+                          onChange={(event) => updateSetting({ atriumVoiceLang: event.target.value })}
+                          aria-label="Atrium voice language"
+                        >
+                          {ATRIUM_VOICE_LANGS.map((item) => (
+                            <option key={item.code} value={item.code}>
+                              {item.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="setting setting-select-row">
+                        <span>Voice</span>
+                        <select
+                          className="setting-select"
+                          value={atrium.atriumVoiceName}
+                          onChange={(event) => updateSetting({ atriumVoiceName: event.target.value })}
+                          aria-label="Atrium voice"
+                        >
+                          <option value="">System default</option>
+                          {atrium.atriumVoiceName && !hasSavedVoice && (
+                            <option value={atrium.atriumVoiceName}>{atrium.atriumVoiceName}</option>
+                          )}
+                          {voiceChoices.map((voice) => (
+                            <option key={`${voice.name}-${voice.lang}`} value={voice.name}>
+                              {voice.name} ({voice.lang})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="setting">
+                        <span className="setting-row">
+                          <span>Volume</span>
+                          <span className="setting-value">{Math.round(atrium.atriumVoiceVolume * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={Math.round(atrium.atriumVoiceVolume * 100)}
+                          onChange={(event) =>
+                            updateSetting({ atriumVoiceVolume: Number(event.target.value) / 100 })
+                          }
+                          aria-label="Atrium voice volume"
+                        />
+                      </label>
+                      <label className="setting">
+                        <span className="setting-row">
+                          <span>Speed</span>
+                          <span className="setting-value">{atrium.atriumVoiceRate.toFixed(2)}x</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2}
+                          step={0.05}
+                          value={atrium.atriumVoiceRate}
+                          onChange={(event) =>
+                            updateSetting({ atriumVoiceRate: Number(event.target.value) })
+                          }
+                          aria-label="Atrium voice speed"
+                        />
+                      </label>
+                      <label className="setting">
+                        <span className="setting-row">
+                          <span>Pitch</span>
+                          <span className="setting-value">{atrium.atriumVoicePitch.toFixed(2)}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          value={atrium.atriumVoicePitch}
+                          onChange={(event) =>
+                            updateSetting({ atriumVoicePitch: Number(event.target.value) })
+                          }
+                          aria-label="Atrium voice pitch"
+                        />
+                      </label>
+                      <div className="sheet-actions">
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          onClick={() =>
+                            speakAtrium('Hello. I am Atrium. I can read my answers aloud.', atrium)
+                          }
+                        >
+                          Test voice
+                        </button>
+                        <button type="button" className="btn ghost" onClick={stopAtriumSpeech}>
+                          Stop voice
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               <label className="setting toggle-row">
                 <span>Auto-update</span>
                 <input
                   type="checkbox"
                   checked={settings?.autoUpdate ?? true}
-                  onChange={(event) => updateSetting({ autoUpdate: event.target.checked })}
+                  onChange={(event) => {
+                    const next = event.target.checked;
+                    updateSetting({ autoUpdate: next });
+                    if (next && api.platform === 'android') void checkUpdates();
+                  }}
                   aria-label="Auto-update"
                 />
               </label>
+
+              {api.platform === 'android' && (
+                <>
+                  <button
+                    type="button"
+                    className="setting-permission-row"
+                    onClick={() => api.openInstallPermissionSettings?.()}
+                    aria-label="Let app install other apps"
+                  >
+                    <span>Let app install other apps</span>
+                    <span className={`setting-value${installPermission ? '' : ' is-off'}`}>
+                      {installPermission === null ? '…' : installPermission ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  {installPermission === false && (
+                    <p className="sheet-note">
+                      Tap the row above and turn on Let app install other apps to let OpenWisper
+                      install updates.
+                    </p>
+                  )}
+                </>
+              )}
 
               <div className="sheet-actions">
                 <button
@@ -1099,10 +1483,10 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   type="button"
                   className="btn ghost"
                   onClick={() => void checkUpdates()}
-                  disabled={updateBusy}
+                  disabled={updateBusy || Boolean(updateInfo?.installing)}
                 >
                   <Icon name="download" size={14} />
-                  {updateBusy ? 'Checking…' : 'Update'}
+                  {updateBusy ? 'Checking…' : updateInfo?.installing ? 'Updating…' : 'Update'}
                 </button>
                 {(api.turnOff || api.quitApp) && (
                   <button
@@ -1126,17 +1510,31 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                       ? `Version ${shownUpdate.latest} is available. `
                       : `Up to date (v${shownUpdate.current}).`
                     : shownUpdate.error}
-                  {shownUpdate.ok && shownUpdate.updateAvailable && (
-                    <button
-                      type="button"
-                      className="text-btn inline"
-                      onClick={() => void api.openUpdate(shownUpdate.url || '')}
-                    >
-                      Download
-                    </button>
-                  )}
+                  {shownUpdate.message ? ` ${shownUpdate.message}` : ''}
+                  {shownUpdate.ok &&
+                    shownUpdate.updateAvailable &&
+                    (api.platform !== 'android' || !api.installUpdate) && (
+                      <button
+                        type="button"
+                        className="text-btn inline"
+                        onClick={() => void api.openUpdate(shownUpdate.url || '')}
+                      >
+                        Download
+                      </button>
+                    )}
                 </p>
               )}
+
+              {updateState &&
+                updateState.state !== 'idle' &&
+                updateState.message &&
+                !shownUpdate?.message && (
+                  <p
+                    className={`sheet-note${updateState.state === 'error' ? ' is-error' : ''}`}
+                  >
+                    {updateState.message}
+                  </p>
+                )}
             </>
           )}
         </section>
@@ -1148,7 +1546,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     return (
       <div className="overlay-root root-review">
         <section className={`review glass phase-${phase}`} role="dialog" aria-label="Transcription review">
-          {phase === 'review' && (
+          {phase === 'review' && !atriumAnswer && (
             <>
               <textarea
                 className="review-text"
@@ -1189,6 +1587,41 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   disabled={!reviewText.trim()}
                 >
                   Confirm
+                </button>
+              </div>
+            </>
+          )}
+
+          {phase === 'review' && atriumAnswer && (
+            <>
+              <p className="review-note">Atrium answer</p>
+              <div className="fallback-text">{reviewText}</div>
+              <div className="review-actions">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => void copyCurrentText(reviewText)}
+                  aria-label="Copy Atrium answer"
+                  title="Copy"
+                >
+                  <Icon name={copiedReview ? 'check' : 'copy'} size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => speakAtrium(reviewText, atrium)}
+                >
+                  Speak
+                </button>
+                <button type="button" className="btn ghost" onClick={stopAtriumSpeech}>
+                  Stop voice
+                </button>
+                <span className="spacer" />
+                <button type="button" className="btn ghost" onClick={() => void retryRecording()}>
+                  Ask again
+                </button>
+                <button type="button" className="btn primary" onClick={decline}>
+                  Done
                 </button>
               </div>
             </>

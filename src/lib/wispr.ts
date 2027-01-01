@@ -83,7 +83,7 @@ export const DEFAULT_WISPR_PREFS: WisprPrefs = {
   targetLanguage: 'en',
   hindiScript: false,
   spellings: '',
-  speechModel: 'whisper-large-v3',
+  speechModel: 'whisper-large-v3-turbo',
   textModel: 'qwen/qwen3.8-27b',
   chatModel: 'qwen/qwen3.8-27b',
 };
@@ -198,11 +198,6 @@ function polishPrompt(hindiScript: boolean): string {
     GUARD
   );
 }
-
-const WRITE_PROMPT =
-  'Keep the dictated text exactly as spoken. Only fix basic punctuation and filler words that break a sentence; do not reword, add or remove meaning.' +
-  FORMAT +
-  GUARD;
 
 function translatePrompt(target: string, hindiScript: boolean): string {
   if (target === 'hinglish') {
@@ -345,15 +340,8 @@ export async function shapeTranscript(
   let out: string;
 
   if (mode === 'write') {
-    out = raw;
-    if (key) {
-      try {
-        out = (await groqText(key, String(options.textModel ?? ''), WRITE_PROMPT, raw)) || raw;
-      } catch (error) {
-        if (error instanceof GroqError && error.auth) throw error;
-        out = raw;
-      }
-    }
+    // Basic punctuation is fast and local. Avoid a second network call for Write mode.
+    out = applyStyle(raw, options.localStyle ?? 'clean') || raw;
   } else if (mode === 'translate') {
     if (!key) {
       throw new GroqError('Translate needs a Groq API key. Add one in Settings or switch to Polish.');

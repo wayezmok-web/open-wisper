@@ -290,7 +290,7 @@ public class BubbleService extends Service {
         BubbleBridge bridge = new BubbleBridge();
         view.addJavascriptInterface(bridge, "localflowAndroid");
 
-        outlineRadiusPx = dpToPx(bubbleSizeDp) * 0.28f;
+        outlineRadiusPx = outlineRadiusForShape(bubbleShapeName(), bubbleSizeDp);
         params = new WindowManager.LayoutParams(
             dpToPx(bubbleSizeDp),
             dpToPx(bubbleSizeDp),
@@ -377,6 +377,16 @@ public class BubbleService extends Service {
         return "application/octet-stream";
     }
 
+    private String bubbleShapeName() {
+        return OverlayStore.bubbleShape(this);
+    }
+
+    private float outlineRadiusForShape(String shape, int sizeDp) {
+        if ("circle".equals(shape)) return dpToPx(sizeDp) / 2f;
+        if ("square".equals(shape)) return dpToPx(8);
+        return dpToPx(sizeDp) * 0.28f;
+    }
+
     private int dpToPx(int dp) {
         return Math.round(dp * density);
     }
@@ -434,7 +444,7 @@ public class BubbleService extends Service {
             focusable = false;
             xDp = bubbleLeftDp;
             yDp = bubbleTopDp;
-            outlineRadiusPx = dpToPx(bubbleSizeDp) * 0.28f;
+            outlineRadiusPx = outlineRadiusForShape(OverlayStore.bubbleShape(this), bubbleSizeDp);
         } else {
             int targetWidth;
             int targetHeight;
@@ -556,6 +566,7 @@ public class BubbleService extends Service {
                 applyView("bubble", "idle");
             } else {
                 bubbleSizeDp = OverlayStore.bubbleSize(this);
+                outlineRadiusPx = outlineRadiusForShape(OverlayStore.bubbleShape(this), bubbleSizeDp);
             }
         });
     }
@@ -653,6 +664,36 @@ public class BubbleService extends Service {
         }
 
         @JavascriptInterface
+        public boolean canInstallUpdates() {
+            return AutoUpdater.canInstall(BubbleService.this);
+        }
+
+        @JavascriptInterface
+        public boolean openInstallPermissionSettings() {
+            return AutoUpdater.openInstallPermissionSettings(BubbleService.this);
+        }
+
+        @JavascriptInterface
+        public String getInstalledVersion() {
+            return AutoUpdater.installedVersion(BubbleService.this).toString();
+        }
+
+        @JavascriptInterface
+        public String installUpdate(String assetUrl, String version) {
+            return AutoUpdater.startInstall(BubbleService.this, assetUrl, version).toString();
+        }
+
+        @JavascriptInterface
+        public String getUpdateState() {
+            return AutoUpdater.getUpdateState().toString();
+        }
+
+        @JavascriptInterface
+        public void promptInstallPermission() {
+            AutoUpdater.promptInstallPermission(BubbleService.this);
+        }
+
+        @JavascriptInterface
         public void phase(String phase, String view) {
             mainHandler.post(() -> applyView(view, phase));
         }
@@ -686,6 +727,16 @@ public class BubbleService extends Service {
         @JavascriptInterface
         public double getNativeRecorderLevel() {
             return NativeRecorder.level();
+        }
+
+        @JavascriptInterface
+        public boolean speakText(String payloadJson) {
+            return Speech.speak(BubbleService.this, payloadJson);
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            Speech.stop();
         }
 
         @JavascriptInterface

@@ -11,6 +11,9 @@ enum OpenWisperStore {
     private static let defaultBubbleSize = 52
     private static let defaultOpacity = 0.92
     private static let defaultTextModel = "qwen/qwen3.8-27b"
+    private static let atriumVoiceLangs = [
+        "en-CA", "en-US", "en-GB", "fr-CA", "fr-FR", "es-ES", "de-DE", "hi-IN", "ar-SA", "zh-CN"
+    ]
 
     private static func matches(_ value: String, _ pattern: String) -> Bool {
         return value.range(of: pattern, options: .regularExpression) != nil
@@ -73,10 +76,10 @@ enum OpenWisperStore {
     }
 
     static func speechModel() -> String {
-        let value = defaults.string(forKey: "openwisper.speechModel") ?? "whisper-large-v3"
+        let value = defaults.string(forKey: "openwisper.speechModel") ?? "whisper-large-v3-turbo"
         return ["whisper-large-v3", "whisper-large-v3-turbo"].contains(value)
             ? value
-            : "whisper-large-v3"
+            : "whisper-large-v3-turbo"
     }
 
     static func textModel() -> String {
@@ -87,6 +90,66 @@ enum OpenWisperStore {
     static func chatModel() -> String {
         let value = defaults.string(forKey: "openwisper.chatModel") ?? defaultTextModel
         return matches(value, "^[A-Za-z0-9][A-Za-z0-9._/-]{1,79}$") ? value : defaultTextModel
+    }
+
+    static func atriumUnlocked() -> Bool {
+        return defaults.bool(forKey: "openwisper.atriumUnlocked")
+    }
+
+    static func atriumEnabled() -> Bool {
+        return defaults.bool(forKey: "openwisper.atriumEnabled")
+    }
+
+    static func atriumGatewayUrl() -> String {
+        let value = (defaults.string(forKey: "openwisper.atriumGatewayUrl") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.hasPrefix("https://") || value.hasPrefix("http://") else { return "" }
+        var clean = value
+        while clean.hasSuffix("/") { clean.removeLast() }
+        return clean.count > 300 ? String(clean.prefix(300)) : clean
+    }
+
+    static func atriumEmail() -> String {
+        let value = (defaults.string(forKey: "openwisper.atriumEmail") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.count > 200 ? String(value.prefix(200)) : value
+    }
+
+    static func atriumRefreshToken() -> String {
+        let value = (defaults.string(forKey: "openwisper.atriumRefreshToken") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.count > 4000 ? String(value.prefix(4000)) : value
+    }
+
+    static func atriumSpeak() -> Bool {
+        if defaults.object(forKey: "openwisper.atriumSpeak") == nil { return true }
+        return defaults.bool(forKey: "openwisper.atriumSpeak")
+    }
+
+    static func atriumVoiceLang() -> String {
+        let value = defaults.string(forKey: "openwisper.atriumVoiceLang") ?? "en-CA"
+        return atriumVoiceLangs.contains(value) ? value : "en-CA"
+    }
+
+    static func atriumVoiceName() -> String {
+        let value = (defaults.string(forKey: "openwisper.atriumVoiceName") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.count > 200 ? String(value.prefix(200)) : value
+    }
+
+    static func atriumVoiceVolume() -> Double {
+        let value = defaults.object(forKey: "openwisper.atriumVoiceVolume") as? Double ?? 0.9
+        return max(0, min(1, value))
+    }
+
+    static func atriumVoiceRate() -> Double {
+        let value = defaults.object(forKey: "openwisper.atriumVoiceRate") as? Double ?? 1
+        return max(0.5, min(2, value))
+    }
+
+    static func atriumVoicePitch() -> Double {
+        let value = defaults.object(forKey: "openwisper.atriumVoicePitch") as? Double ?? 1
+        return max(0, min(2, value))
     }
 
     static func history() -> [[String: Any]] {
@@ -161,6 +224,17 @@ enum OpenWisperStore {
             "speechModel": speechModel(),
             "textModel": textModel(),
             "chatModel": chatModel(),
+            "atriumUnlocked": atriumUnlocked(),
+            "atriumEnabled": atriumEnabled(),
+            "atriumGatewayUrl": atriumGatewayUrl(),
+            "atriumEmail": atriumEmail(),
+            "atriumRefreshToken": atriumRefreshToken(),
+            "atriumSpeak": atriumSpeak(),
+            "atriumVoiceLang": atriumVoiceLang(),
+            "atriumVoiceName": atriumVoiceName(),
+            "atriumVoiceVolume": atriumVoiceVolume(),
+            "atriumVoiceRate": atriumVoiceRate(),
+            "atriumVoicePitch": atriumVoicePitch(),
             "historyCount": history().count
         ]
     }
@@ -205,7 +279,7 @@ enum OpenWisperStore {
         if let raw = patch["speechModel"] as? String {
             let model = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let allowed = ["whisper-large-v3", "whisper-large-v3-turbo"]
-            defaults.set(allowed.contains(model) ? model : "whisper-large-v3", forKey: "openwisper.speechModel")
+            defaults.set(allowed.contains(model) ? model : "whisper-large-v3-turbo", forKey: "openwisper.speechModel")
         }
         if let raw = patch["textModel"] as? String {
             let model = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -216,6 +290,50 @@ enum OpenWisperStore {
             let model = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let ok = matches(model, "^[A-Za-z0-9][A-Za-z0-9._/-]{1,79}$")
             defaults.set(ok ? model : defaultTextModel, forKey: "openwisper.chatModel")
+        }
+        if let value = boolValue(patch["atriumUnlocked"]) {
+            defaults.set(value, forKey: "openwisper.atriumUnlocked")
+        }
+        if let value = boolValue(patch["atriumEnabled"]) {
+            defaults.set(value, forKey: "openwisper.atriumEnabled")
+        }
+        if let raw = patch["atriumGatewayUrl"] as? String {
+            var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !url.hasPrefix("https://") && !url.hasPrefix("http://") { url = "" }
+            while url.hasSuffix("/") { url.removeLast() }
+            if url.count > 300 { url = String(url.prefix(300)) }
+            defaults.set(url, forKey: "openwisper.atriumGatewayUrl")
+        }
+        if let raw = patch["atriumEmail"] as? String {
+            var email = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if email.count > 200 { email = String(email.prefix(200)) }
+            defaults.set(email, forKey: "openwisper.atriumEmail")
+        }
+        if let raw = patch["atriumRefreshToken"] as? String {
+            var token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if token.count > 4000 { token = String(token.prefix(4000)) }
+            defaults.set(token, forKey: "openwisper.atriumRefreshToken")
+        }
+        if let value = boolValue(patch["atriumSpeak"]) {
+            defaults.set(value, forKey: "openwisper.atriumSpeak")
+        }
+        if let raw = patch["atriumVoiceLang"] as? String {
+            let lang = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            defaults.set(atriumVoiceLangs.contains(lang) ? lang : "en-CA", forKey: "openwisper.atriumVoiceLang")
+        }
+        if let raw = patch["atriumVoiceName"] as? String {
+            var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.count > 200 { name = String(name.prefix(200)) }
+            defaults.set(name, forKey: "openwisper.atriumVoiceName")
+        }
+        if let value = number(patch["atriumVoiceVolume"]) {
+            defaults.set(max(0, min(1, value)), forKey: "openwisper.atriumVoiceVolume")
+        }
+        if let value = number(patch["atriumVoiceRate"]) {
+            defaults.set(max(0.5, min(2, value)), forKey: "openwisper.atriumVoiceRate")
+        }
+        if let value = number(patch["atriumVoicePitch"]) {
+            defaults.set(max(0, min(2, value)), forKey: "openwisper.atriumVoicePitch")
         }
     }
 }
@@ -374,6 +492,34 @@ final class OpenWisperRecorder {
     }
 }
 
+final class OpenWisperSpeech {
+    static let shared = OpenWisperSpeech()
+    private let synth = AVSpeechSynthesizer()
+
+    private init() {}
+
+    func speak(text: String, lang: String, voiceName: String, volume: Double, rate: Double, pitch: Double) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return }
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        let utterance = AVSpeechUtterance(string: clean)
+        if !voiceName.isEmpty,
+           let voice = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.name == voiceName }) {
+            utterance.voice = voice
+        } else {
+            utterance.voice = AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "en-CA")
+        }
+        utterance.volume = Float(max(0, min(1, volume)))
+        utterance.rate = Float(max(0.1, min(0.9, Double(AVSpeechUtteranceDefaultSpeechRate) * rate)))
+        utterance.pitchMultiplier = Float(max(0.5, min(2, pitch)))
+        synth.speak(utterance)
+    }
+
+    func stop() {
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+    }
+}
+
 @objc(OpenWisperNativePlugin)
 public class OpenWisperNativePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "OpenWisperNativePlugin"
@@ -390,7 +536,9 @@ public class OpenWisperNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestMicPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startNativeRecording", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopNativeRecording", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "cancelNativeRecording", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "cancelNativeRecording", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "speakText", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise)
     ]
 
     private func notifyChanged() {
@@ -500,6 +648,33 @@ public class OpenWisperNativePlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             OpenWisperRecorder.shared.cancel()
             call.resolve()
+        }
+    }
+
+    @objc func speakText(_ call: CAPPluginCall) {
+        let text = call.getString("text") ?? ""
+        let lang = call.getString("lang") ?? "en-CA"
+        let voiceName = call.getString("voiceName") ?? ""
+        let volume = (call.options["volume"] as? NSNumber)?.doubleValue ?? 0.9
+        let rate = (call.options["rate"] as? NSNumber)?.doubleValue ?? 1
+        let pitch = (call.options["pitch"] as? NSNumber)?.doubleValue ?? 1
+        DispatchQueue.main.async {
+            OpenWisperSpeech.shared.speak(
+                text: text,
+                lang: lang,
+                voiceName: voiceName,
+                volume: volume,
+                rate: rate,
+                pitch: pitch
+            )
+            call.resolve(["ok": true])
+        }
+    }
+
+    @objc func stopSpeaking(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            OpenWisperSpeech.shared.stop()
+            call.resolve(["ok": true])
         }
     }
 }

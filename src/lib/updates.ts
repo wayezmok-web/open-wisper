@@ -2,6 +2,7 @@ export const APP_VERSION = '1.7.8';
 
 const RELEASES_API = 'https://api.github.com/repos/wayezmok-web/open-wisper/releases/latest';
 const RELEASES_URL = 'https://github.com/wayezmok-web/open-wisper/releases/latest';
+const RELEASE_DOWNLOAD_PREFIX = 'https://github.com/wayezmok-web/open-wisper/releases/download/';
 
 export function compareVersions(a: string, b: string): number {
   const left = String(a)
@@ -28,8 +29,24 @@ export async function checkForUpdates(api?: OpenWisperDesktopApi): Promise<Updat
       // Use the public GitHub API below.
     }
   }
+  return checkGitHubRelease(api);
+}
 
-  const current = APP_VERSION;
+/**
+ * Read the latest GitHub release. The release must have an APK asset for an
+ * Android update. Installed versionName comes from the phone when available.
+ */
+export async function checkGitHubRelease(api?: OpenWisperDesktopApi): Promise<UpdateInfo> {
+  let current = APP_VERSION;
+  if (api?.getInstalledVersion) {
+    try {
+      const installed = await api.getInstalledVersion();
+      if (installed?.versionName) current = installed.versionName;
+    } catch {
+      // Use the version in this build.
+    }
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
@@ -38,7 +55,11 @@ export async function checkForUpdates(api?: OpenWisperDesktopApi): Promise<Updat
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-    const data = (await response.json()) as { tag_name?: string; html_url?: string };
+    const data = (await response.json()) as {
+      tag_name?: string;
+      html_url?: string;
+      assets?: { name?: unknown; browser_download_url?: unknown }[];
+    };
     const latest = String(data.tag_name || '').replace(/^v/i, '');
     if (!latest) throw new Error('The release has no tag.');
     const url =
@@ -46,12 +67,35 @@ export async function checkForUpdates(api?: OpenWisperDesktopApi): Promise<Updat
       data.html_url.startsWith('https://github.com/wayezmok-web/open-wisper/')
         ? data.html_url
         : RELEASES_URL;
+
+    let apkUrl = '';
+    let apkName = '';
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    for (const asset of assets) {
+      const name = typeof asset?.name === 'string' ? asset.name : '';
+      const download =
+        typeof asset?.browser_download_url === 'string' ? asset.browser_download_url : '';
+      if (
+        name.toLowerCase().endsWith('.apk') &&
+        download.startsWith(RELEASE_DOWNLOAD_PREFIX)
+      ) {
+        apkUrl = download;
+        apkName = name;
+        break;
+      }
+    }
+
+    const hasApk = Boolean(apkUrl);
     return {
       ok: true,
       current,
       latest,
-      updateAvailable: compareVersions(latest, current) > 0,
+      updateAvailable:
+        compareVersions(latest, current) > 0 &&
+        (api?.platform !== 'android' || hasApk),
       url,
+      apkUrl: apkUrl || undefined,
+      apkName: apkName || undefined,
     };
   } catch {
     return {

@@ -4,6 +4,8 @@ declare global {
   interface DesktopSettings {
     bubbleSize: number;
     bubbleOpacity: number;
+    bubbleShape: string;
+    bubbleColor: string;
     autoUpdate: boolean;
     groqApiKey: string;
     language: string;
@@ -14,6 +16,17 @@ declare global {
     speechModel: string;
     textModel: string;
     chatModel: string;
+    atriumUnlocked: boolean;
+    atriumEnabled: boolean;
+    atriumGatewayUrl: string;
+    atriumEmail: string;
+    atriumRefreshToken: string;
+    atriumSpeak: boolean;
+    atriumVoiceLang: string;
+    atriumVoiceName: string;
+    atriumVoiceVolume: number;
+    atriumVoiceRate: number;
+    atriumVoicePitch: number;
     historyCount: number;
     shortcutLabel: string;
     platform: string;
@@ -47,6 +60,15 @@ declare global {
     fieldWatch?: boolean;
   }
 
+  interface SpeakPayload {
+    text: string;
+    lang: string;
+    voiceName: string;
+    volume: number;
+    rate: number;
+    pitch: number;
+  }
+
   interface NativeRecorderStartResult {
     ok: boolean;
     reason?: string;
@@ -67,7 +89,29 @@ declare global {
     latest?: string;
     updateAvailable?: boolean;
     url?: string;
+    apkUrl?: string;
+    apkName?: string;
+    message?: string;
+    installing?: boolean;
     error?: string;
+  }
+
+  interface InstalledVersionInfo {
+    versionName: string;
+    versionCode: number;
+  }
+
+  interface AndroidUpdateState {
+    state: string;
+    message?: string;
+    progress?: number;
+    version?: string;
+    latest?: string;
+  }
+
+  interface UpdateStartResult {
+    ok: boolean;
+    message?: string;
   }
 
   type OverlayPhase =
@@ -90,6 +134,8 @@ declare global {
     setSettings: (patch: {
       bubbleSize?: number;
       bubbleOpacity?: number;
+      bubbleShape?: string;
+      bubbleColor?: string;
       autoUpdate?: boolean;
       groqApiKey?: string;
       language?: string;
@@ -100,6 +146,17 @@ declare global {
       speechModel?: string;
       textModel?: string;
       chatModel?: string;
+      atriumUnlocked?: boolean;
+      atriumEnabled?: boolean;
+      atriumGatewayUrl?: string;
+      atriumEmail?: string;
+      atriumRefreshToken?: string;
+      atriumSpeak?: boolean;
+      atriumVoiceLang?: string;
+      atriumVoiceName?: string;
+      atriumVoiceVolume?: number;
+      atriumVoiceRate?: number;
+      atriumVoicePitch?: number;
     }) => Promise<DesktopSettings | null>;
     onCommand: (callback: (command: string) => void) => () => void;
     onSettings: (callback: (settings: DesktopSettings) => void) => () => void;
@@ -115,6 +172,12 @@ declare global {
     clearHistory: () => Promise<boolean>;
     checkUpdate: () => Promise<UpdateInfo>;
     openUpdate: (url: string) => Promise<boolean>;
+    canInstallUpdates?: () => Promise<boolean>;
+    openInstallPermissionSettings?: () => void;
+    getInstalledVersion?: () => Promise<InstalledVersionInfo | null>;
+    installUpdate?: (assetUrl: string, version: string) => Promise<UpdateStartResult>;
+    getUpdateState?: () => Promise<AndroidUpdateState | null>;
+    promptInstallPermission?: () => void;
     openStudio: () => void;
     openExternal?: (url: string) => void;
     hide: () => void;
@@ -128,6 +191,8 @@ declare global {
     stopNativeRecording?: () => NativeRecorderStopResult | Promise<NativeRecorderStopResult>;
     cancelNativeRecording?: () => void;
     getNativeRecorderLevel?: () => number;
+    speakText?: (payload: SpeakPayload) => boolean;
+    stopSpeaking?: () => void;
     turnOff?: () => void;
     openFieldWatcherSettings?: () => void;
     openAppInfo?: () => void;

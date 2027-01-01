@@ -40,14 +40,15 @@ The bubble starts again when you open the app. It also starts after a phone rest
 
 The main window opens at start and contains only:
 
-- **Settings**: Groq speech key (optional) with Show, Copy and a **Make a free account** screen, speech language, dictation mode Write / Polish / Translate, translate target language, speech engine, Polish and translate model, AI chat model, live Groq model refresh, custom spellings, bubble size from 44 to 72 px, bubble opacity from 40% to 100%, **Update**, **Auto-update** and **Turn off OpenWisper**.
+- **Settings**: Groq speech key (optional) with Show, Copy and a **Make a free account** screen, speech language, dictation mode Write / Polish / Translate, translate target language, speech engine, Polish and translate model, AI chat model, live Groq model refresh, custom spellings, bubble size from 44 to 72 px, bubble opacity from 40% to 100%, **Update**, **Auto-update**, **Let app install other apps** on Android and **Turn off OpenWisper**.
 - **AI chat**: a text box to ask a question or ask for a message with your Groq key. The reply can be copied in one tap.
 - **Clipboard**: every transcription the app has produced, including declined ones, saved locally, newest first, with copy and clear. Later edits replace the saved take. The list keeps up to 500 texts.
 
 The same settings are also in the bubble sheet: right-click the bubble, or use the tray menu entries **Settings…**, **Clipboard history…** and **Check for updates…**.
 
-- **Update** checks the latest GitHub release and opens its page when a newer version is available.
-- **Auto-update** checks once at start-up and shows the Download link when a newer version exists.
+- **Update** checks the latest GitHub release. On Android, OpenWisper downloads and installs the new APK after you turn on **Let app install other apps**. On desktop, it opens the release page.
+- **Auto-update** checks at app start. On Android, it downloads and installs a newer version when one exists and the permission is on. On desktop, it shows the Download link.
+- **Let app install other apps** shows On or Off on Android. Tap it to open the phone screen for OpenWisper. iPhone and iPad show that updates come from the App Store.
 - Settings and clipboard history are saved in the Electron user-data folder on desktop, in shared storage on Android, and in local storage in the browser.
 - The app uses the small English model (about 27 MB) and clean text style by default. The model downloads once.
 
@@ -197,7 +198,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper-for-Android.apk`. This is the only Android file on the release page. The Android app has the settings, AI chat and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap **Turn on text field detection** to make the bubble follow the open text field, hide when the field closes, and type dictation into the field. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.7.8 and Android version code 16. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.7.8 and Android version code 17. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ### iPhone and iPad app
 
@@ -219,7 +220,7 @@ Then open `ios/App/App.xcodeproj` in Xcode on a Mac. Set your team for signing a
 ## Known limits
 
 - Text insertion needs the original X11 window. On Wayland or when the window is closed, approved text goes to the clipboard with a notice.
-- The update button and the auto-update check only read GitHub Releases and open the release page. They do not download or install updates.
+- On Android, updates install from the GitHub APK after you turn on **Let app install other apps**. iPhone and iPad updates come from the App Store. Desktop updates open the release page.
 - The Windows and macOS builds are not code-signed yet, so the system may show a warning on first start.
 - The floating bubble is not in the browser page. On Android it needs permission to display over other apps.
 - The browser and Android app copy text straight to the clipboard after Stop; they cannot insert text into other apps. On Android, paste it in your app.

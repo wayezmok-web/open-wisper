@@ -114,6 +114,7 @@ public class MainActivity extends BridgeActivity {
         boolean launching = firstResume;
         pendingStartOnResume = false;
         firstResume = false;
+        if (launching) AutoUpdater.onAppStart(this);
         boolean ready = OverlayStore.bubbleEnabled(this)
             && Settings.canDrawOverlays(this)
             && !BubbleService.isRunning();

@@ -1,7 +1,8 @@
-import { APP_VERSION, checkForUpdates } from './updates';
+import { APP_VERSION, checkGitHubRelease } from './updates';
 import { cleanGroqKey } from './groq';
 import { normalizeLanguage } from './languages';
 import { normalizeWisprPrefs } from './wispr';
+import { normalizeAtriumPrefs } from './atrium';
 
 /**
  * Native Android bridge objects are added by the app WebView and by the
@@ -22,6 +23,8 @@ interface IosNative {
   startNativeRecording: () => Promise<{ ok?: boolean; reason?: string }>;
   stopNativeRecording: () => Promise<Record<string, unknown>>;
   cancelNativeRecording: () => Promise<unknown> | void;
+  speakText?: (payload: SpeakPayload) => Promise<{ ok?: boolean }> | { ok?: boolean };
+  stopSpeaking?: () => Promise<unknown> | void;
   addListener?: (
     event: string,
     callback: (data: Record<string, unknown>) => void,
@@ -39,6 +42,12 @@ interface AndroidNative {
   insertText?: (text: string) => string;
   openUrl?: (url: string) => boolean;
   openUpdate?: (url: string) => boolean;
+  canInstallUpdates?: () => boolean;
+  openInstallPermissionSettings?: () => boolean;
+  getInstalledVersion?: () => string;
+  installUpdate?: (assetUrl: string, version: string) => string;
+  getUpdateState?: () => string;
+  promptInstallPermission?: () => void;
   requestMicPermission: () => boolean;
   phase?: (phase: string, view: string) => void;
   moveBubble?: (dx: number, dy: number) => void;
@@ -55,6 +64,8 @@ interface AndroidNative {
   stopNativeRecording?: () => string;
   cancelNativeRecording?: () => void;
   getNativeRecorderLevel?: () => number;
+  speakText?: (payloadJson: string) => boolean;
+  stopSpeaking?: () => void;
   turnOff?: () => void;
 }
 
@@ -83,10 +94,13 @@ function parseSettings(raw: string | undefined, platform = 'android'): DesktopSe
   const fallback: DesktopSettings = {
     bubbleSize: 52,
     bubbleOpacity: 0.92,
+    bubbleShape: 'rounded',
+    bubbleColor: '',
     autoUpdate: true,
     groqApiKey: '',
     language: '',
     ...normalizeWisprPrefs(null),
+    ...normalizeAtriumPrefs(null),
     historyCount: 0,
     shortcutLabel: '',
     platform,
@@ -105,6 +119,11 @@ function parseSettings(raw: string | undefined, platform = 'android'): DesktopSe
       bubbleOpacity: Number.isFinite(parsed.bubbleOpacity)
         ? Number(parsed.bubbleOpacity)
         : fallback.bubbleOpacity,
+      bubbleShape:
+        typeof parsed.bubbleShape === 'string' && ['rounded', 'circle', 'square'].includes(parsed.bubbleShape)
+          ? parsed.bubbleShape
+          : fallback.bubbleShape,
+      bubbleColor: typeof parsed.bubbleColor === 'string' ? parsed.bubbleColor : fallback.bubbleColor,
       autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : fallback.autoUpdate,
       groqApiKey: cleanGroqKey(parsed.groqApiKey),
       language: normalizeLanguage(parsed.language),
@@ -117,6 +136,7 @@ function parseSettings(raw: string | undefined, platform = 'android'): DesktopSe
         textModel: parsed.textModel,
         chatModel: parsed.chatModel,
       }),
+      ...normalizeAtriumPrefs(parsed),
       historyCount: Number.isFinite(parsed.historyCount) ? Number(parsed.historyCount) : 0,
       version: APP_VERSION,
     };
@@ -177,6 +197,49 @@ function parseBubbleState(raw: string | undefined): BubbleState {
     };
   } catch {
     return { overlay: false, running: false, mic: false, battery: true, enabled: false };
+  }
+}
+
+export function parseInstalledVersion(raw: string | undefined): InstalledVersionInfo | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<InstalledVersionInfo>;
+    const versionName = typeof parsed.versionName === 'string' ? parsed.versionName : '';
+    const versionCode = Number.isFinite(parsed.versionCode) ? Number(parsed.versionCode) : 0;
+    if (!versionName && !versionCode) return null;
+    return { versionName, versionCode };
+  } catch {
+    return null;
+  }
+}
+
+function parseUpdateStart(raw: string | undefined): UpdateStartResult {
+  if (!raw) return { ok: false, message: 'The update did not start.' };
+  try {
+    const parsed = JSON.parse(raw) as Partial<UpdateStartResult>;
+    return {
+      ok: parsed.ok !== false,
+      message: typeof parsed.message === 'string' ? parsed.message : undefined,
+    };
+  } catch {
+    return { ok: false, message: 'The update did not start.' };
+  }
+}
+
+function parseUpdateState(raw: string | undefined): AndroidUpdateState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<AndroidUpdateState>;
+    if (typeof parsed.state !== 'string') return null;
+    return {
+      state: parsed.state,
+      message: typeof parsed.message === 'string' ? parsed.message : undefined,
+      progress: Number.isFinite(parsed.progress) ? Number(parsed.progress) : undefined,
+      version: typeof parsed.version === 'string' ? parsed.version : undefined,
+      latest: typeof parsed.latest === 'string' ? parsed.latest : undefined,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -250,8 +313,33 @@ export function installAndroidBridge(): void {
       window.dispatchEvent(new Event('openwisper:history'));
       return Promise.resolve(cleared);
     },
-    checkUpdate: () => checkForUpdates(undefined),
+    checkUpdate: () => checkGitHubRelease(api),
     openUpdate: (url) => Promise.resolve(Boolean(safeCall(() => native.openUpdate?.(url)))),
+    canInstallUpdates: native.canInstallUpdates
+      ? () => Promise.resolve(Boolean(safeCall(() => native.canInstallUpdates!())))
+      : undefined,
+    openInstallPermissionSettings: native.openInstallPermissionSettings
+      ? () => {
+          safeCall(() => native.openInstallPermissionSettings!());
+        }
+      : undefined,
+    getInstalledVersion: native.getInstalledVersion
+      ? () => Promise.resolve(parseInstalledVersion(safeCall(() => native.getInstalledVersion!())))
+      : undefined,
+    installUpdate: native.installUpdate
+      ? (assetUrl, version) =>
+          Promise.resolve(
+            parseUpdateStart(safeCall(() => native.installUpdate!(assetUrl, version))),
+          )
+      : undefined,
+    getUpdateState: native.getUpdateState
+      ? () => Promise.resolve(parseUpdateState(safeCall(() => native.getUpdateState!())))
+      : undefined,
+    promptInstallPermission: native.promptInstallPermission
+      ? () => {
+          safeCall(() => native.promptInstallPermission!());
+        }
+      : undefined,
     openStudio: () => undefined,
     openExternal: (url) => {
       if (native.openUrl) safeCall(() => native.openUrl!(url));
@@ -318,6 +406,14 @@ export function installAndroidBridge(): void {
       : undefined,
     getNativeRecorderLevel: native.getNativeRecorderLevel
       ? () => Number(safeCall(() => native.getNativeRecorderLevel!()) ?? 0)
+      : undefined,
+    speakText: native.speakText
+      ? (payload) => Boolean(safeCall(() => native.speakText!(JSON.stringify(payload))))
+      : undefined,
+    stopSpeaking: native.stopSpeaking
+      ? () => {
+          safeCall(() => native.stopSpeaking!());
+        }
       : undefined,
     turnOff: native.turnOff
       ? () => {
@@ -464,7 +560,7 @@ export function installIosBridge(): void {
         return false;
       }
     },
-    checkUpdate: () => checkForUpdates(undefined),
+    checkUpdate: () => checkGitHubRelease(api),
     openUpdate: async (url) => {
       try {
         return Boolean((await native.openUrl({ url }))?.ok);
@@ -512,6 +608,25 @@ export function installIosBridge(): void {
       }
     },
     getNativeRecorderLevel: () => nativeLevel,
+    speakText: native.speakText
+      ? (payload) => {
+          try {
+            void Promise.resolve(native.speakText!(payload)).catch(() => undefined);
+            return true;
+          } catch {
+            return false;
+          }
+        }
+      : undefined,
+    stopSpeaking: native.stopSpeaking
+      ? () => {
+          try {
+            void Promise.resolve(native.stopSpeaking!()).catch(() => undefined);
+          } catch {
+            // The speech engine may be gone.
+          }
+        }
+      : undefined,
   };
 
   window.localflowDesktop = api;

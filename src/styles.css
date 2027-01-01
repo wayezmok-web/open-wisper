@@ -2272,6 +2272,37 @@ h1 {
   gap: 14px;
   margin-top: 2px;
 }
+
+.settings-permission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.settings-permission-row:hover {
+  border-color: var(--line-strong);
+  background: var(--paper-deep);
+}
+
+.settings-permission-row .settings-value.is-off {
+  color: var(--accent-strong);
+}
 .settings-auto {
   display: inline-flex;
   align-items: center;
@@ -2464,9 +2495,12 @@ h1 {
   place-items: center;
   width: 28px;
   height: 28px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   background: var(--ink);
   color: var(--cream);
+  cursor: default;
 }
 
 .app-shortcut {
@@ -2780,6 +2814,23 @@ h1 {
 
 .settings-chat {
   gap: 10px;
+}
+
+.settings-atrium {
+  gap: 11px;
+}
+
+.settings-unlock {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.settings-atrium-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .chat-input {

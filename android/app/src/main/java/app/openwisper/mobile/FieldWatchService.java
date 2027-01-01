@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 public class FieldWatchService extends AccessibilityService {
     private static final long DEBOUNCE_MS = 90;
     private static final long POLL_MS = 600;
-    private static final long[] CHECKS = new long[]{130, 280, 520, 900};
+    private static final long[] CHECKS = new long[]{40, 120, 300, 700};
     private static final long INSERT_TIMEOUT_MS = 9000;
     private static final Pattern RICH_APPS = Pattern.compile(
         "note|docs|office|word|keep|evernote|notion|onenote|writer|editor|memo|journal",

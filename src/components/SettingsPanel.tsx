@@ -23,6 +23,19 @@ import {
   writeLocalWisprPrefs,
 } from '../lib/wispr';
 import type { WisprPrefs } from '../lib/wispr';
+import {
+  ATRIUM_VOICE_LANGS,
+  askAtrium,
+  getSpeechVoices,
+  normalizeAtriumPrefs,
+  readLocalAtriumPrefs,
+  signInAtrium,
+  speakAtrium,
+  stopAtriumSpeech,
+  verifyAccessCode,
+  writeLocalAtriumPrefs,
+} from '../lib/atrium';
+import type { AtriumPrefs, SpeechVoiceOption } from '../lib/atrium';
 
 const AUTO_KEY = 'openwisper.autoUpdate.v1';
 
@@ -49,6 +62,8 @@ export function SettingsPanel() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [autoUpdate, setAutoUpdate] = useState<boolean>(readAuto);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [installPermission, setInstallPermission] = useState<boolean | null>(null);
+  const [updateState, setUpdateState] = useState<AndroidUpdateState | null>(null);
   const [checking, setChecking] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bubbleState, setBubbleState] = useState<BubbleState | null>(null);
@@ -60,6 +75,16 @@ export function SettingsPanel() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [browserLanguage, setBrowserLanguage] = useState<string>(readLocalLanguage);
   const [localWispr, setLocalWispr] = useState<WisprPrefs>(readLocalWisprPrefs);
+  const [localAtrium, setLocalAtrium] = useState<AtriumPrefs>(readLocalAtriumPrefs);
+  const [atriumVoices, setAtriumVoices] = useState<SpeechVoiceOption[]>([]);
+  const [atriumGatewayDraft, setAtriumGatewayDraft] = useState('');
+  const [atriumEmailDraft, setAtriumEmailDraft] = useState('');
+  const [atriumPassword, setAtriumPassword] = useState('');
+  const [atriumStatus, setAtriumStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [atriumBusy, setAtriumBusy] = useState(false);
+  const [hiddenUnlockOpen, setHiddenUnlockOpen] = useState(false);
+  const [unlockCode, setUnlockCode] = useState('');
+  const [unlockError, setUnlockError] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatAnswer, setChatAnswer] = useState('');
@@ -73,6 +98,7 @@ export function SettingsPanel() {
   const chatTimerRef = useRef<number | null>(null);
   const historyCountRef = useRef(-1);
   const autoCheckedRef = useRef(false);
+  const logoTapsRef = useRef<number[]>([]);
 
   async function refreshHistory(): Promise<void> {
     const list = await loadHistory(api);
@@ -106,6 +132,13 @@ export function SettingsPanel() {
         }
       : localWispr,
   );
+  const atrium = normalizeAtriumPrefs(usingSettingsApi && desktop ? desktop : localAtrium);
+  const usingAtrium = atrium.atriumUnlocked && atrium.atriumEnabled;
+  const atriumVoiceChoices = atriumVoices.filter((voice) =>
+    voice.lang.toLowerCase().startsWith(atrium.atriumVoiceLang.slice(0, 2).toLowerCase()),
+  );
+  const voiceChoices = atriumVoiceChoices.length ? atriumVoiceChoices : atriumVoices;
+  const hasSavedVoice = voiceChoices.some((voice) => voice.name === atrium.atriumVoiceName);
 
   async function changeWispr(patch: Partial<WisprPrefs>): Promise<void> {
     if (usingSettingsApi && api?.setSettings) {
@@ -119,6 +152,70 @@ export function SettingsPanel() {
       return;
     }
     setLocalWispr(writeLocalWisprPrefs(patch));
+  }
+
+  async function changeAtrium(patch: Partial<AtriumPrefs>): Promise<void> {
+    if (usingSettingsApi && api?.setSettings) {
+      setDesktop((previous) => (previous ? { ...previous, ...patch } : previous));
+      try {
+        const next = await api.setSettings(patch);
+        if (next) applySettings(next);
+      } catch {
+        // The next settings event will correct the value.
+      }
+      return;
+    }
+    setLocalAtrium(writeLocalAtriumPrefs(patch));
+  }
+
+  async function unlockAtrium(): Promise<void> {
+    if (!unlockCode.trim()) {
+      setUnlockError('Enter the access code first.');
+      return;
+    }
+    setAtriumBusy(true);
+    try {
+      const ok = await verifyAccessCode(unlockCode);
+      if (!ok) {
+        setUnlockError('That code is not correct.');
+        return;
+      }
+      await changeAtrium({ atriumUnlocked: true, atriumEnabled: true });
+      setHiddenUnlockOpen(false);
+      setUnlockCode('');
+      setUnlockError('');
+      setPage('pro');
+    } finally {
+      setAtriumBusy(false);
+    }
+  }
+
+  async function connectAtrium(): Promise<void> {
+    const email = atriumEmailDraft.trim();
+    setAtriumBusy(true);
+    setAtriumStatus(null);
+    try {
+      const tokens = await signInAtrium(email, atriumPassword);
+      await changeAtrium({
+        atriumEmail: email,
+        atriumGatewayUrl: atriumGatewayDraft,
+        atriumRefreshToken: tokens.refreshToken,
+      });
+      setAtriumPassword('');
+      setAtriumStatus({ ok: true, message: 'Atrium account connected.' });
+    } catch (error) {
+      setAtriumStatus({
+        ok: false,
+        message: error instanceof Error ? error.message : 'Atrium sign-in failed.',
+      });
+    } finally {
+      setAtriumBusy(false);
+    }
+  }
+
+  async function disconnectAtrium(): Promise<void> {
+    await changeAtrium({ atriumRefreshToken: '' });
+    setAtriumStatus({ ok: true, message: 'Atrium disconnected. Groq fallback still works.' });
   }
 
   async function refreshModels(): Promise<void> {
@@ -146,7 +243,7 @@ export function SettingsPanel() {
       setChatError('Type a question first.');
       return;
     }
-    if (!savedKey) {
+    if (!usingAtrium && !savedKey) {
       setChatError('AI chat needs a Groq API key. Add one above first.');
       return;
     }
@@ -155,7 +252,14 @@ export function SettingsPanel() {
     setChatAnswer('');
     setChatCopied(false);
     try {
-      setChatAnswer(await askAssistant(savedKey, wispr.chatModel, question));
+      if (usingAtrium) {
+        const result = await askAtrium(question, atrium, savedKey, wispr.chatModel);
+        if (result.refreshToken) void changeAtrium({ atriumRefreshToken: result.refreshToken });
+        setChatAnswer(result.reply);
+        if (atrium.atriumSpeak) speakAtrium(result.reply, atrium);
+      } else {
+        setChatAnswer(await askAssistant(savedKey, wispr.chatModel, question));
+      }
     } catch (error) {
       setChatError(error instanceof Error ? error.message : 'AI chat failed. Try again.');
     } finally {
@@ -248,10 +352,103 @@ export function SettingsPanel() {
     window.open(GROQ_CONSOLE_URL, '_blank', 'noopener');
   }
 
+  async function refreshInstallPermission(): Promise<void> {
+    if (api?.platform !== 'android' || !api.canInstallUpdates) return;
+    try {
+      setInstallPermission(await api.canInstallUpdates());
+    } catch {
+      // Keep the last known state.
+    }
+  }
+
+  async function refreshUpdateState(): Promise<void> {
+    if (api?.platform !== 'android' || !api.getUpdateState) return;
+    try {
+      const state = await api.getUpdateState();
+      if (!state) return;
+      setUpdateState(state);
+      if (state.state === 'downloading' || state.state === 'installing' || state.state === 'confirm') {
+        setUpdate((previous) =>
+          previous
+            ? { ...previous, installing: true, message: state.message || 'Updating…' }
+            : previous,
+        );
+      } else if (state.state === 'error') {
+        setUpdate((previous) =>
+          previous
+            ? {
+                ...previous,
+                ok: false,
+                installing: false,
+                message: undefined,
+                error: state.message || 'The update failed.',
+              }
+            : { ok: false, current: APP_VERSION, error: state.message || 'The update failed.' },
+        );
+      } else if (state.state === 'up_to_date') {
+        setUpdate((previous) =>
+          previous
+            ? {
+                ...previous,
+                updateAvailable: false,
+                installing: false,
+                message: state.message || 'OpenWisper is already up to date.',
+              }
+            : previous,
+        );
+      } else if (state.state === 'installed') {
+        setUpdate((previous) =>
+          previous
+            ? {
+                ...previous,
+                installing: false,
+                updateAvailable: false,
+                message: state.message || 'Update installed. OpenWisper will restart.',
+              }
+            : previous,
+        );
+      }
+    } catch {
+      // Keep the last known state.
+    }
+  }
+
   async function runCheck(): Promise<void> {
     setChecking(true);
     try {
-      setUpdate(await checkForUpdates(api));
+      const info = await checkForUpdates(api);
+      setUpdate(info);
+      if (api?.platform === 'android' && info.ok && info.updateAvailable) {
+        const allowed = api.canInstallUpdates ? await api.canInstallUpdates() : true;
+        setInstallPermission(allowed);
+        if (!allowed) {
+          setUpdate({
+            ...info,
+            message: 'Turn on Let app install other apps, then tap Update again.',
+          });
+          if (api.promptInstallPermission) api.promptInstallPermission();
+          else api.openInstallPermissionSettings?.();
+          return;
+        }
+        if (api.installUpdate && info.apkUrl) {
+          const started = await api.installUpdate(info.apkUrl, info.latest || '');
+          if (started.ok) {
+            setUpdate({
+              ...info,
+              installing: true,
+              message: started.message || 'Downloading update…',
+            });
+          } else {
+            setUpdate({
+              ...info,
+              installing: false,
+              error: started.message || 'The update did not start.',
+            });
+          }
+        } else {
+          await openUpdatePage(api, info.url);
+        }
+      }
     } finally {
       setChecking(false);
     }
@@ -272,7 +469,42 @@ export function SettingsPanel() {
     if (next.historyCount !== historyCountRef.current) {
       void refreshHistory();
     }
+    void refreshInstallPermission();
   }
+
+  useEffect(() => {
+    setAtriumEmailDraft(atrium.atriumEmail);
+  }, [atrium.atriumEmail]);
+
+  useEffect(() => {
+    setAtriumGatewayDraft(atrium.atriumGatewayUrl);
+  }, [atrium.atriumGatewayUrl]);
+
+  useEffect(() => {
+    const updateVoices = () => setAtriumVoices(getSpeechVoices());
+    updateVoices();
+    const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
+    if (synth) synth.addEventListener('voiceschanged', updateVoices);
+    return () => {
+      if (synth) synth.removeEventListener('voiceschanged', updateVoices);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onLogoTap = () => {
+      const now = Date.now();
+      const taps = logoTapsRef.current.filter((time) => now - time < 2500);
+      taps.push(now);
+      logoTapsRef.current = taps;
+      if (taps.length >= 5) {
+        logoTapsRef.current = [];
+        setHiddenUnlockOpen(true);
+        setUnlockError('');
+      }
+    };
+    window.addEventListener('openwisper:logoTap', onLogoTap);
+    return () => window.removeEventListener('openwisper:logoTap', onLogoTap);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -290,8 +522,14 @@ export function SettingsPanel() {
     });
     void refreshHistory();
     void refreshBubble();
+    void refreshInstallPermission();
+    void refreshUpdateState();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void refreshBubble();
+      if (document.visibilityState === 'visible') {
+        void refreshBubble();
+        void refreshInstallPermission();
+        void refreshUpdateState();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
@@ -307,20 +545,44 @@ export function SettingsPanel() {
       window.removeEventListener('focus', onVisible);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
+      stopAtriumSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const effectiveAuto = desktop ? desktop.autoUpdate : autoUpdate;
   useEffect(() => {
-    // The desktop app checks at start-up. The browser page checks here instead.
-    if (autoCheckedRef.current || !effectiveAuto || api?.isDesktop) return;
+    // Desktop checks in its main process, Android checks in AutoUpdater, and iOS uses the App Store.
+    if (
+      autoCheckedRef.current ||
+      !effectiveAuto ||
+      api?.isDesktop ||
+      api?.platform === 'android' ||
+      api?.platform === 'ios'
+    ) {
+      return;
+    }
     autoCheckedRef.current = true;
     void runCheck();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveAuto]);
 
-  async function changeSetting(patch: { bubbleSize?: number; bubbleOpacity?: number }): Promise<void> {
+  useEffect(() => {
+    if (api?.platform !== 'android' || !update?.installing) return;
+    void refreshUpdateState();
+    const id = window.setInterval(() => {
+      void refreshUpdateState();
+    }, 700);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, update?.installing]);
+
+  async function changeSetting(patch: {
+    bubbleSize?: number;
+    bubbleOpacity?: number;
+    bubbleShape?: string;
+    bubbleColor?: string;
+  }): Promise<void> {
     setDesktop((previous) => (previous ? { ...previous, ...patch } : previous));
     if (!api?.setSettings) return;
     try {
@@ -429,6 +691,36 @@ export function SettingsPanel() {
             Professional
           </button>
         </div>
+
+        {hiddenUnlockOpen && !atrium.atriumUnlocked && (
+          <div className="settings-wispr settings-atrium settings-unlock">
+            <span className="settings-row">
+              <span>Access code</span>
+            </span>
+            <input
+              type="password"
+              className="settings-key-input"
+              value={unlockCode}
+              onChange={(event) => {
+                setUnlockCode(event.target.value);
+                setUnlockError('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void unlockAtrium();
+              }}
+              placeholder="Enter access code"
+              aria-label="Access code"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <div className="settings-key-actions">
+              <button type="button" className="btn btn-primary" onClick={() => void unlockAtrium()} disabled={atriumBusy}>
+                {atriumBusy ? 'Checking…' : 'Unlock'}
+              </button>
+            </div>
+            {unlockError && <p className="settings-note is-error">{unlockError}</p>}
+          </div>
+        )}
 
         {page === 'simple' && (
           <>
@@ -563,38 +855,85 @@ export function SettingsPanel() {
               )}
             </div>
 
-            <div className="settings-update">
-              <button type="button" className="btn" onClick={() => void runCheck()} disabled={checking}>
-                <Icon name="download" size={15} />
-                {checking ? 'Checking…' : 'Update'}
-              </button>
-              <label className="settings-auto">
-                <input
-                  type="checkbox"
-                  checked={autoUpdate}
-                  onChange={(event) => void toggleAuto(event.target.checked)}
-                />
-                Auto-update
-              </label>
-            </div>
-
-            {update && (
-              <p className={`settings-note${update.ok ? '' : ' is-error'}`}>
-                {update.ok
-                  ? update.updateAvailable
-                    ? `Version ${update.latest} is available.`
-                    : `Up to date (v${update.current}).`
-                  : update.error}
-                {update.ok && update.updateAvailable && (
+            {api?.platform === 'ios' ? (
+              <p className="settings-note">Updates come from the App Store.</p>
+            ) : (
+              <>
+                <div className="settings-update">
                   <button
                     type="button"
-                    className="settings-link"
-                    onClick={() => void openUpdatePage(api, update.url)}
+                    className="btn"
+                    onClick={() => void runCheck()}
+                    disabled={checking || Boolean(update?.installing)}
                   >
-                    Download
+                    <Icon name="download" size={15} />
+                    {checking ? 'Checking…' : update?.installing ? 'Updating…' : 'Update'}
                   </button>
+                  <label className="settings-auto">
+                    <input
+                      type="checkbox"
+                      checked={autoUpdate}
+                      onChange={(event) => void toggleAuto(event.target.checked)}
+                    />
+                    Auto-update
+                  </label>
+                </div>
+
+                {api?.platform === 'android' && (
+                  <>
+                    <button
+                      type="button"
+                      className="settings-permission-row"
+                      onClick={() => api.openInstallPermissionSettings?.()}
+                      aria-label="Let app install other apps"
+                    >
+                      <span>Let app install other apps</span>
+                      <span className={`settings-value${installPermission ? '' : ' is-off'}`}>
+                        {installPermission === null ? '…' : installPermission ? 'On' : 'Off'}
+                      </span>
+                    </button>
+                    {installPermission === false && (
+                      <p className="settings-note">
+                        Tap the row above and turn on Let app install other apps to let OpenWisper
+                        install updates.
+                      </p>
+                    )}
+                  </>
                 )}
-              </p>
+
+                {update && (
+                  <p className={`settings-note${update.ok ? '' : ' is-error'}`}>
+                    {update.ok
+                      ? update.updateAvailable
+                        ? `Version ${update.latest} is available.`
+                        : `Up to date (v${update.current}).`
+                      : update.error}
+                    {update.message ? ` ${update.message}` : ''}
+                    {update.ok &&
+                      update.updateAvailable &&
+                      (api?.platform !== 'android' || !api.installUpdate) && (
+                        <button
+                          type="button"
+                          className="settings-link"
+                          onClick={() => void openUpdatePage(api, update.url)}
+                        >
+                          Download
+                        </button>
+                      )}
+                  </p>
+                )}
+
+                {updateState &&
+                  updateState.state !== 'idle' &&
+                  updateState.message &&
+                  !update?.message && (
+                    <p
+                      className={`settings-note${updateState.state === 'error' ? ' is-error' : ''}`}
+                    >
+                      {updateState.message}
+                    </p>
+                  )}
+              </>
             )}
           </>
         )}
@@ -696,6 +1035,224 @@ export function SettingsPanel() {
                 dictation.
               </p>
             </div>
+
+            {atrium.atriumUnlocked && (
+              <div className="settings-wispr settings-atrium">
+                <span className="settings-row">
+                  <span>Atrium</span>
+                  <span className="settings-value">{usingAtrium ? 'On' : 'Off'}</span>
+                </span>
+                <label className="settings-check">
+                  <input
+                    type="checkbox"
+                    checked={atrium.atriumEnabled}
+                    onChange={(event) => void changeAtrium({ atriumEnabled: event.target.checked })}
+                  />
+                  <span>
+                    Use Atrium
+                    <small>Ask Atrium in AI chat and let the bubble talk to Atrium.</small>
+                  </span>
+                </label>
+
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Gateway URL</span>
+                    <span className="settings-value">{atrium.atriumGatewayUrl ? 'Saved' : 'Groq fallback'}</span>
+                  </span>
+                  <input
+                    type="url"
+                    className="settings-key-input"
+                    value={atriumGatewayDraft}
+                    onChange={(event) => setAtriumGatewayDraft(event.target.value)}
+                    onBlur={() => {
+                      if (atriumGatewayDraft.trim() !== atrium.atriumGatewayUrl) {
+                        void changeAtrium({ atriumGatewayUrl: atriumGatewayDraft });
+                      }
+                    }}
+                    placeholder="https://your-atrium-ai-gateway.workers.dev"
+                    aria-label="Atrium gateway URL"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <p className="settings-note">
+                  Add your Atrium AI gateway URL. Without it, Atrium uses your Groq key with the Atrium
+                  prompt.
+                </p>
+
+                <label className="settings-field">
+                  <span>Atrium email</span>
+                  <input
+                    type="email"
+                    className="settings-key-input"
+                    value={atriumEmailDraft}
+                    onChange={(event) => setAtriumEmailDraft(event.target.value)}
+                    placeholder="you@example.com"
+                    aria-label="Atrium email"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <label className="settings-field">
+                  <span>Atrium password</span>
+                  <input
+                    type="password"
+                    className="settings-key-input"
+                    value={atriumPassword}
+                    onChange={(event) => setAtriumPassword(event.target.value)}
+                    placeholder="Only used to connect"
+                    aria-label="Atrium password"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <div className="settings-key-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void connectAtrium()}
+                    disabled={atriumBusy || !atriumGatewayDraft.trim()}
+                  >
+                    {atriumBusy ? 'Connecting…' : atrium.atriumRefreshToken ? 'Reconnect' : 'Connect Atrium'}
+                  </button>
+                  {atrium.atriumRefreshToken && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void disconnectAtrium()}
+                      disabled={atriumBusy}
+                    >
+                      Disconnect
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => speakAtrium('Hello. I am Atrium. I can read my answers aloud.', atrium)}
+                  >
+                    Test voice
+                  </button>
+                  <button type="button" className="btn" onClick={stopAtriumSpeech}>
+                    Stop voice
+                  </button>
+                </div>
+                {atriumStatus && (
+                  <p className={`settings-note${atriumStatus.ok ? '' : ' is-error'}`}>{atriumStatus.message}</p>
+                )}
+                <p className="settings-note">
+                  {atrium.atriumRefreshToken
+                    ? 'Atrium account connected. The password is not saved on this device.'
+                    : 'No Atrium account connected. Groq fallback works without it.'}
+                </p>
+
+                <span className="settings-row">
+                  <span>Atrium speech</span>
+                  <span className="settings-value">{atrium.atriumSpeak ? 'On' : 'Off'}</span>
+                </span>
+                <label className="settings-check">
+                  <input
+                    type="checkbox"
+                    checked={atrium.atriumSpeak}
+                    onChange={(event) => void changeAtrium({ atriumSpeak: event.target.checked })}
+                  />
+                  <span>Speak replies</span>
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Voice language</span>
+                    <span className="settings-value">
+                      {ATRIUM_VOICE_LANGS.find((item) => item.code === atrium.atriumVoiceLang)?.label ??
+                        atrium.atriumVoiceLang}
+                    </span>
+                  </span>
+                  <select
+                    className="settings-select"
+                    value={atrium.atriumVoiceLang}
+                    onChange={(event) => void changeAtrium({ atriumVoiceLang: event.target.value })}
+                    aria-label="Atrium voice language"
+                  >
+                    {ATRIUM_VOICE_LANGS.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Voice</span>
+                    <span className="settings-value">{atrium.atriumVoiceName || 'System default'}</span>
+                  </span>
+                  <select
+                    className="settings-select"
+                    value={atrium.atriumVoiceName}
+                    onChange={(event) => void changeAtrium({ atriumVoiceName: event.target.value })}
+                    aria-label="Atrium voice"
+                  >
+                    <option value="">System default</option>
+                    {atrium.atriumVoiceName && !hasSavedVoice && (
+                      <option value={atrium.atriumVoiceName}>{atrium.atriumVoiceName}</option>
+                    )}
+                    {voiceChoices.map((voice) => (
+                      <option key={`${voice.name}-${voice.lang}`} value={voice.name}>
+                        {voice.name} ({voice.lang})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Volume</span>
+                    <span className="settings-value">{Math.round(atrium.atriumVoiceVolume * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(atrium.atriumVoiceVolume * 100)}
+                    onChange={(event) =>
+                      void changeAtrium({ atriumVoiceVolume: Number(event.target.value) / 100 })
+                    }
+                    aria-label="Atrium voice volume"
+                  />
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Speed</span>
+                    <span className="settings-value">{atrium.atriumVoiceRate.toFixed(2)}x</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2}
+                    step={0.05}
+                    value={atrium.atriumVoiceRate}
+                    onChange={(event) =>
+                      void changeAtrium({ atriumVoiceRate: Number(event.target.value) })
+                    }
+                    aria-label="Atrium voice speed"
+                  />
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Pitch</span>
+                    <span className="settings-value">{atrium.atriumVoicePitch.toFixed(2)}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={atrium.atriumVoicePitch}
+                    onChange={(event) =>
+                      void changeAtrium({ atriumVoicePitch: Number(event.target.value) })
+                    }
+                    aria-label="Atrium voice pitch"
+                  />
+                </label>
+              </div>
+            )}
 
             {bubbleState && (
               <div className="settings-bubble">
@@ -815,6 +1372,43 @@ export function SettingsPanel() {
                     aria-label="Bubble opacity"
                   />
                 </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Shape</span>
+                    <span className="settings-value">{desktop.bubbleShape}</span>
+                  </span>
+                  <select
+                    className="settings-select"
+                    value={desktop.bubbleShape}
+                    onChange={(event) => void changeSetting({ bubbleShape: event.target.value })}
+                    aria-label="Bubble shape"
+                  >
+                    <option value="rounded">Rounded</option>
+                    <option value="circle">Circle</option>
+                    <option value="square">Square</option>
+                  </select>
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Color</span>
+                    <span className="settings-value">{desktop.bubbleColor || 'Default'}</span>
+                  </span>
+                  <input
+                    type="color"
+                    value={desktop.bubbleColor || '#1b2429'}
+                    onChange={(event) => void changeSetting({ bubbleColor: event.target.value })}
+                    aria-label="Bubble color"
+                  />
+                </label>
+                {desktop.bubbleColor && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void changeSetting({ bubbleColor: '' })}
+                  >
+                    Use default color
+                  </button>
+                )}
               </>
             )}
 
@@ -841,7 +1435,9 @@ export function SettingsPanel() {
           <div className="app-settings settings-chat">
             <span className="app-section-title">AI chat</span>
             <p className="settings-note">
-              Ask a question or ask for a message. Uses your Groq key and the AI chat model above.
+              {usingAtrium
+                ? 'Ask Atrium a question. Atrium answers here and can read the reply aloud.'
+                : 'Ask a question or ask for a message. Uses your Groq key and the AI chat model above.'}
             </p>
             <textarea
               className="settings-spellings chat-input"
@@ -859,9 +1455,17 @@ export function SettingsPanel() {
                 {chatBusy ? 'Thinking…' : 'Ask'}
               </button>
               {chatAnswer && (
-                <button type="button" className="btn" onClick={() => void copyChat()}>
-                  {chatCopied ? 'Copied' : 'Copy reply'}
-                </button>
+                <>
+                  <button type="button" className="btn" onClick={() => void copyChat()}>
+                    {chatCopied ? 'Copied' : 'Copy reply'}
+                  </button>
+                  <button type="button" className="btn" onClick={() => speakAtrium(chatAnswer, atrium)}>
+                    Speak reply
+                  </button>
+                  <button type="button" className="btn" onClick={stopAtriumSpeech}>
+                    Stop voice
+                  </button>
+                </>
               )}
             </div>
             {chatError && <p className="settings-note is-error">{chatError}</p>}

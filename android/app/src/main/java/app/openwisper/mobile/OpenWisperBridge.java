@@ -122,6 +122,36 @@ public class OpenWisperBridge {
     }
 
     @JavascriptInterface
+    public boolean canInstallUpdates() {
+        return AutoUpdater.canInstall(activity);
+    }
+
+    @JavascriptInterface
+    public boolean openInstallPermissionSettings() {
+        return AutoUpdater.openInstallPermissionSettings(activity);
+    }
+
+    @JavascriptInterface
+    public String getInstalledVersion() {
+        return AutoUpdater.installedVersion(context()).toString();
+    }
+
+    @JavascriptInterface
+    public String installUpdate(String assetUrl, String version) {
+        return AutoUpdater.startInstall(activity, assetUrl, version).toString();
+    }
+
+    @JavascriptInterface
+    public String getUpdateState() {
+        return AutoUpdater.getUpdateState().toString();
+    }
+
+    @JavascriptInterface
+    public void promptInstallPermission() {
+        AutoUpdater.promptInstallPermission(activity);
+    }
+
+    @JavascriptInterface
     public boolean isFieldWatcherEnabled() {
         return FieldWatchService.isConnected();
     }
@@ -219,6 +249,16 @@ public class OpenWisperBridge {
     @JavascriptInterface
     public double getNativeRecorderLevel() {
         return NativeRecorder.level();
+    }
+
+    @JavascriptInterface
+    public boolean speakText(String payloadJson) {
+        return Speech.speak(context(), payloadJson);
+    }
+
+    @JavascriptInterface
+    public void stopSpeaking() {
+        Speech.stop();
     }
 
     @JavascriptInterface

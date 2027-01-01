@@ -52,6 +52,8 @@ const WINDOW_SIZES = Object.freeze({
 const DEFAULT_SETTINGS = Object.freeze({
   bubbleSize: 52,
   bubbleOpacity: 0.92,
+  bubbleShape: 'rounded',
+  bubbleColor: '',
   autoUpdate: true,
   groqApiKey: '',
   language: '',
@@ -59,10 +61,33 @@ const DEFAULT_SETTINGS = Object.freeze({
   targetLanguage: 'en',
   hindiScript: false,
   spellings: '',
-  speechModel: 'whisper-large-v3',
+  speechModel: 'whisper-large-v3-turbo',
   textModel: 'qwen/qwen3.8-27b',
   chatModel: 'qwen/qwen3.8-27b',
+  atriumUnlocked: false,
+  atriumEnabled: false,
+  atriumGatewayUrl: '',
+  atriumEmail: '',
+  atriumRefreshToken: '',
+  atriumSpeak: true,
+  atriumVoiceLang: 'en-CA',
+  atriumVoiceName: '',
+  atriumVoiceVolume: 0.9,
+  atriumVoiceRate: 1,
+  atriumVoicePitch: 1,
 });
+const ATRIUM_VOICE_LANGS = new Set([
+  'en-CA',
+  'en-US',
+  'en-GB',
+  'fr-CA',
+  'fr-FR',
+  'es-ES',
+  'de-DE',
+  'hi-IN',
+  'ar-SA',
+  'zh-CN',
+]);
 const MIN_BUBBLE_SIZE = 44;
 const MAX_BUBBLE_SIZE = 72;
 const MIN_OPACITY = 0.4;
@@ -143,6 +168,16 @@ function normalizeOpacity(value) {
   return Math.round(Math.min(MAX_OPACITY, Math.max(MIN_OPACITY, value)) * 100) / 100;
 }
 
+function normalizeBubbleShape(value) {
+  return value === 'circle' || value === 'square' ? value : 'rounded';
+}
+
+function normalizeBubbleColor(value) {
+  if (typeof value !== 'string') return '';
+  const color = value.trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : '';
+}
+
 function normalizeGroqKey(value) {
   if (typeof value !== 'string') return '';
   let key = value.replace(/\\_/g, '_');
@@ -175,7 +210,9 @@ function normalizeSpellings(value) {
 }
 
 function normalizeSpeechModel(value) {
-  return value === 'whisper-large-v3' || value === 'whisper-large-v3-turbo' ? value : 'whisper-large-v3';
+  return value === 'whisper-large-v3' || value === 'whisper-large-v3-turbo'
+    ? value
+    : 'whisper-large-v3-turbo';
 }
 
 function normalizeTextModel(value) {
@@ -184,12 +221,41 @@ function normalizeTextModel(value) {
   return /^[A-Za-z0-9][A-Za-z0-9._/-]{1,79}$/.test(id) ? id : 'qwen/qwen3.8-27b';
 }
 
+function normalizeAtriumUrl(value) {
+  if (typeof value !== 'string') return '';
+  const raw = value.trim().slice(0, 300);
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`.slice(0, 300);
+  } catch {
+    return '';
+  }
+}
+
+function normalizeAtriumVoiceLang(value) {
+  return typeof value === 'string' && ATRIUM_VOICE_LANGS.has(value) ? value : 'en-CA';
+}
+
+function normalizeAtriumText(value, max) {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+function normalizeAtriumUnit(value, fallback, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, number)) * 1000) / 1000;
+}
+
 function loadSettings() {
   try {
     const parsed = JSON.parse(fs.readFileSync(getSettingsPath(), 'utf8')) || {};
     return {
       bubbleSize: normalizeBubbleSize(parsed.bubbleSize),
       bubbleOpacity: normalizeOpacity(parsed.bubbleOpacity),
+      bubbleShape: normalizeBubbleShape(parsed.bubbleShape),
+      bubbleColor: normalizeBubbleColor(parsed.bubbleColor),
       autoUpdate:
         typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
       groqApiKey: normalizeGroqKey(parsed.groqApiKey),
@@ -201,6 +267,17 @@ function loadSettings() {
       speechModel: normalizeSpeechModel(parsed.speechModel),
       textModel: normalizeTextModel(parsed.textModel),
       chatModel: normalizeTextModel(parsed.chatModel),
+      atriumUnlocked: parsed.atriumUnlocked === true,
+      atriumEnabled: parsed.atriumEnabled === true,
+      atriumGatewayUrl: normalizeAtriumUrl(parsed.atriumGatewayUrl),
+      atriumEmail: normalizeAtriumText(parsed.atriumEmail, 200),
+      atriumRefreshToken: normalizeAtriumText(parsed.atriumRefreshToken, 4000),
+      atriumSpeak: parsed.atriumSpeak !== false,
+      atriumVoiceLang: normalizeAtriumVoiceLang(parsed.atriumVoiceLang),
+      atriumVoiceName: normalizeAtriumText(parsed.atriumVoiceName, 200),
+      atriumVoiceVolume: normalizeAtriumUnit(parsed.atriumVoiceVolume, 0.9, 0, 1),
+      atriumVoiceRate: normalizeAtriumUnit(parsed.atriumVoiceRate, 1, 0.5, 2),
+      atriumVoicePitch: normalizeAtriumUnit(parsed.atriumVoicePitch, 1, 0, 2),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -284,6 +361,8 @@ function rendererSettings() {
   return {
     bubbleSize: settings.bubbleSize,
     bubbleOpacity: settings.bubbleOpacity,
+    bubbleShape: settings.bubbleShape,
+    bubbleColor: settings.bubbleColor,
     autoUpdate: settings.autoUpdate,
     groqApiKey: settings.groqApiKey,
     language: settings.language,
@@ -294,6 +373,17 @@ function rendererSettings() {
     speechModel: settings.speechModel,
     textModel: settings.textModel,
     chatModel: settings.chatModel,
+    atriumUnlocked: settings.atriumUnlocked,
+    atriumEnabled: settings.atriumEnabled,
+    atriumGatewayUrl: settings.atriumGatewayUrl,
+    atriumEmail: settings.atriumEmail,
+    atriumRefreshToken: settings.atriumRefreshToken,
+    atriumSpeak: settings.atriumSpeak,
+    atriumVoiceLang: settings.atriumVoiceLang,
+    atriumVoiceName: settings.atriumVoiceName,
+    atriumVoiceVolume: settings.atriumVoiceVolume,
+    atriumVoiceRate: settings.atriumVoiceRate,
+    atriumVoicePitch: settings.atriumVoicePitch,
     historyCount: history.length,
     shortcutLabel: getShortcutLabel(),
     platform: process.platform,
@@ -330,6 +420,20 @@ function setSettingPatch(patch) {
     const next = normalizeOpacity(patch.bubbleOpacity);
     if (next !== settings.bubbleOpacity) {
       settings.bubbleOpacity = next;
+      changed = true;
+    }
+  }
+  if (patch.bubbleShape !== undefined) {
+    const next = normalizeBubbleShape(patch.bubbleShape);
+    if (next !== settings.bubbleShape) {
+      settings.bubbleShape = next;
+      changed = true;
+    }
+  }
+  if (patch.bubbleColor !== undefined) {
+    const next = normalizeBubbleColor(patch.bubbleColor);
+    if (next !== settings.bubbleColor) {
+      settings.bubbleColor = next;
       changed = true;
     }
   }
@@ -401,6 +505,83 @@ function setSettingPatch(patch) {
     const next = normalizeTextModel(patch.chatModel);
     if (next !== settings.chatModel) {
       settings.chatModel = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumUnlocked !== undefined) {
+    const next = patch.atriumUnlocked === true;
+    if (next !== settings.atriumUnlocked) {
+      settings.atriumUnlocked = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumEnabled !== undefined) {
+    const next = patch.atriumEnabled === true;
+    if (next !== settings.atriumEnabled) {
+      settings.atriumEnabled = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumGatewayUrl !== undefined) {
+    const next = normalizeAtriumUrl(patch.atriumGatewayUrl);
+    if (next !== settings.atriumGatewayUrl) {
+      settings.atriumGatewayUrl = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumEmail !== undefined) {
+    const next = normalizeAtriumText(patch.atriumEmail, 200);
+    if (next !== settings.atriumEmail) {
+      settings.atriumEmail = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumRefreshToken !== undefined) {
+    const next = normalizeAtriumText(patch.atriumRefreshToken, 4000);
+    if (next !== settings.atriumRefreshToken) {
+      settings.atriumRefreshToken = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumSpeak !== undefined) {
+    const next = patch.atriumSpeak !== false;
+    if (next !== settings.atriumSpeak) {
+      settings.atriumSpeak = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumVoiceLang !== undefined) {
+    const next = normalizeAtriumVoiceLang(patch.atriumVoiceLang);
+    if (next !== settings.atriumVoiceLang) {
+      settings.atriumVoiceLang = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumVoiceName !== undefined) {
+    const next = normalizeAtriumText(patch.atriumVoiceName, 200);
+    if (next !== settings.atriumVoiceName) {
+      settings.atriumVoiceName = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumVoiceVolume !== undefined) {
+    const next = normalizeAtriumUnit(patch.atriumVoiceVolume, 0.9, 0, 1);
+    if (next !== settings.atriumVoiceVolume) {
+      settings.atriumVoiceVolume = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumVoiceRate !== undefined) {
+    const next = normalizeAtriumUnit(patch.atriumVoiceRate, 1, 0.5, 2);
+    if (next !== settings.atriumVoiceRate) {
+      settings.atriumVoiceRate = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumVoicePitch !== undefined) {
+    const next = normalizeAtriumUnit(patch.atriumVoicePitch, 1, 0, 2);
+    if (next !== settings.atriumVoicePitch) {
+      settings.atriumVoicePitch = next;
       changed = true;
     }
   }

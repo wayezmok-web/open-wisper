@@ -25,7 +25,19 @@ export default function App() {
     <div className="app-page">
       <header className="app-top">
         <span className="app-brand">
-          <span className="app-mark" aria-hidden="true">
+          <span
+            className="app-mark"
+            role="button"
+            tabIndex={0}
+            aria-label="OpenWisper"
+            onClick={() => window.dispatchEvent(new Event('openwisper:logoTap'))}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                window.dispatchEvent(new Event('openwisper:logoTap'));
+              }
+            }}
+          >
             <Icon name="audio" size={16} />
           </span>
           OpenWisper

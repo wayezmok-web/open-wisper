@@ -24,14 +24,33 @@ final class OverlayStore {
     private static final String KEY_SPEECH_MODEL = "speech_model";
     private static final String KEY_TEXT_MODEL = "text_model";
     private static final String KEY_CHAT_MODEL = "chat_model";
+    private static final String KEY_ATRIUM_UNLOCKED = "atrium_unlocked";
+    private static final String KEY_ATRIUM_ENABLED = "atrium_enabled";
+    private static final String KEY_ATRIUM_GATEWAY = "atrium_gateway_url";
+    private static final String KEY_ATRIUM_EMAIL = "atrium_email";
+    private static final String KEY_ATRIUM_REFRESH = "atrium_refresh_token";
+    private static final String KEY_ATRIUM_SPEAK = "atrium_speak";
+    private static final String KEY_ATRIUM_VOICE_LANG = "atrium_voice_lang";
+    private static final String KEY_ATRIUM_VOICE_NAME = "atrium_voice_name";
+    private static final String KEY_ATRIUM_VOICE_VOLUME = "atrium_voice_volume";
+    private static final String KEY_ATRIUM_VOICE_RATE = "atrium_voice_rate";
+    private static final String KEY_ATRIUM_VOICE_PITCH = "atrium_voice_pitch";
     private static final String KEY_BUBBLE_X = "bubble_x";
     private static final String KEY_BUBBLE_Y = "bubble_y";
+    private static final String KEY_BUBBLE_SHAPE = "bubble_shape";
+    private static final String KEY_BUBBLE_COLOR = "bubble_color";
     private static final String KEY_BUBBLE_ENABLED = "bubble_enabled";
     private static final String KEY_HISTORY = "history";
     private static final int HISTORY_LIMIT = 500;
 
     static final int DEFAULT_BUBBLE_SIZE = 52;
     static final float DEFAULT_BUBBLE_OPACITY = 0.92f;
+    static final String DEFAULT_BUBBLE_SHAPE = "rounded";
+    static final String DEFAULT_BUBBLE_COLOR = "";
+    static final String DEFAULT_ATRIUM_VOICE_LANG = "en-CA";
+    private static final String[] ATRIUM_VOICE_LANGS = {
+        "en-CA", "en-US", "en-GB", "fr-CA", "fr-FR", "es-ES", "de-DE", "hi-IN", "ar-SA", "zh-CN"
+    };
 
     private OverlayStore() {}
 
@@ -47,6 +66,17 @@ final class OverlayStore {
     static float bubbleOpacity(Context context) {
         float value = prefs(context).getFloat(KEY_BUBBLE_OPACITY, DEFAULT_BUBBLE_OPACITY);
         return Math.max(0.4f, Math.min(1f, value));
+    }
+
+    static String bubbleShape(Context context) {
+        String value = prefs(context).getString(KEY_BUBBLE_SHAPE, DEFAULT_BUBBLE_SHAPE);
+        if ("circle".equals(value) || "square".equals(value) || "rounded".equals(value)) return value;
+        return DEFAULT_BUBBLE_SHAPE;
+    }
+
+    static String bubbleColor(Context context) {
+        String value = prefs(context).getString(KEY_BUBBLE_COLOR, DEFAULT_BUBBLE_COLOR);
+        return value == null ? "" : value.trim();
     }
 
     static boolean autoUpdate(Context context) {
@@ -84,9 +114,9 @@ final class OverlayStore {
     }
 
     static String speechModel(Context context) {
-        String value = prefs(context).getString(KEY_SPEECH_MODEL, "whisper-large-v3");
+        String value = prefs(context).getString(KEY_SPEECH_MODEL, "whisper-large-v3-turbo");
         if ("whisper-large-v3".equals(value) || "whisper-large-v3-turbo".equals(value)) return value;
-        return "whisper-large-v3";
+        return "whisper-large-v3-turbo";
     }
 
     static String textModel(Context context) {
@@ -99,11 +129,83 @@ final class OverlayStore {
         return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9._/-]{1,79}") ? value : "qwen/qwen3.8-27b";
     }
 
+    static boolean atriumUnlocked(Context context) {
+        return prefs(context).getBoolean(KEY_ATRIUM_UNLOCKED, false);
+    }
+
+    static boolean atriumEnabled(Context context) {
+        return prefs(context).getBoolean(KEY_ATRIUM_ENABLED, false);
+    }
+
+    static String atriumGatewayUrl(Context context) {
+        String value = prefs(context).getString(KEY_ATRIUM_GATEWAY, "");
+        if (value == null) return "";
+        value = value.trim();
+        if (!value.startsWith("https://") && !value.startsWith("http://")) return "";
+        if (value.length() > 300) value = value.substring(0, 300);
+        while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
+        return value;
+    }
+
+    static String atriumEmail(Context context) {
+        String value = prefs(context).getString(KEY_ATRIUM_EMAIL, "");
+        if (value == null) return "";
+        value = value.trim();
+        return value.length() > 200 ? value.substring(0, 200) : value;
+    }
+
+    static String atriumRefreshToken(Context context) {
+        String value = prefs(context).getString(KEY_ATRIUM_REFRESH, "");
+        if (value == null) return "";
+        value = value.trim();
+        return value.length() > 4000 ? value.substring(0, 4000) : value;
+    }
+
+    static boolean atriumSpeak(Context context) {
+        return prefs(context).getBoolean(KEY_ATRIUM_SPEAK, true);
+    }
+
+    static String atriumVoiceLang(Context context) {
+        String value = prefs(context).getString(KEY_ATRIUM_VOICE_LANG, DEFAULT_ATRIUM_VOICE_LANG);
+        if (value != null) {
+            for (String allowed : ATRIUM_VOICE_LANGS) {
+                if (allowed.equals(value)) return value;
+            }
+        }
+        return DEFAULT_ATRIUM_VOICE_LANG;
+    }
+
+    static String atriumVoiceName(Context context) {
+        String value = prefs(context).getString(KEY_ATRIUM_VOICE_NAME, "");
+        if (value == null) return "";
+        value = value.trim();
+        return value.length() > 200 ? value.substring(0, 200) : value;
+    }
+
+    private static float clampFloat(float value, float fallback, float min, float max) {
+        if (Float.isNaN(value)) return fallback;
+        return Math.max(min, Math.min(max, value));
+    }
+
+    static float atriumVoiceVolume(Context context) {
+        return clampFloat(prefs(context).getFloat(KEY_ATRIUM_VOICE_VOLUME, 0.9f), 0.9f, 0f, 1f);
+    }
+
+    static float atriumVoiceRate(Context context) {
+        return clampFloat(prefs(context).getFloat(KEY_ATRIUM_VOICE_RATE, 1f), 1f, 0.5f, 2f);
+    }
+
+    static float atriumVoicePitch(Context context) {
+        return clampFloat(prefs(context).getFloat(KEY_ATRIUM_VOICE_PITCH, 1f), 1f, 0f, 2f);
+    }
+
     static JSONObject settingsJson(Context context) {
         JSONObject out = new JSONObject();
         try {
             out.put("bubbleSize", bubbleSize(context));
             out.put("bubbleOpacity", (double) bubbleOpacity(context));
+            out.put("bubbleShape", bubbleShape(context));
+            out.put("bubbleColor", bubbleColor(context));
             out.put("autoUpdate", autoUpdate(context));
             out.put("groqApiKey", groqApiKey(context));
             out.put("language", language(context));
@@ -114,6 +216,17 @@ final class OverlayStore {
             out.put("speechModel", speechModel(context));
             out.put("textModel", textModel(context));
             out.put("chatModel", chatModel(context));
+            out.put("atriumUnlocked", atriumUnlocked(context));
+            out.put("atriumEnabled", atriumEnabled(context));
+            out.put("atriumGatewayUrl", atriumGatewayUrl(context));
+            out.put("atriumEmail", atriumEmail(context));
+            out.put("atriumRefreshToken", atriumRefreshToken(context));
+            out.put("atriumSpeak", atriumSpeak(context));
+            out.put("atriumVoiceLang", atriumVoiceLang(context));
+            out.put("atriumVoiceName", atriumVoiceName(context));
+            out.put("atriumVoiceVolume", (double) atriumVoiceVolume(context));
+            out.put("atriumVoiceRate", (double) atriumVoiceRate(context));
+            out.put("atriumVoicePitch", (double) atriumVoicePitch(context));
             out.put("historyCount", history(context).length());
         } catch (JSONException ignored) {
             // These keys cannot fail.
@@ -135,6 +248,16 @@ final class OverlayStore {
                     if (!Double.isNaN(opacity)) {
                         editor.putFloat(KEY_BUBBLE_OPACITY, (float) Math.max(0.4, Math.min(1.0, opacity)));
                     }
+                }
+                if (patch.has("bubbleShape")) {
+                    String shape = patch.optString("bubbleShape", bubbleShape(context)).trim().toLowerCase();
+                    if (!"circle".equals(shape) && !"square".equals(shape)) shape = "rounded";
+                    editor.putString(KEY_BUBBLE_SHAPE, shape);
+                }
+                if (patch.has("bubbleColor")) {
+                    String color = patch.optString("bubbleColor", bubbleColor(context)).trim();
+                    if (color.length() > 32) color = color.substring(0, 32);
+                    editor.putString(KEY_BUBBLE_COLOR, color);
                 }
                 if (patch.has("autoUpdate")) {
                     editor.putBoolean(KEY_AUTO_UPDATE, patch.optBoolean("autoUpdate", true));
@@ -169,9 +292,9 @@ final class OverlayStore {
                     editor.putString(KEY_SPELLINGS, spellings);
                 }
                 if (patch.has("speechModel")) {
-                    String model = patch.optString("speechModel", "whisper-large-v3").trim();
+                    String model = patch.optString("speechModel", "whisper-large-v3-turbo").trim();
                     if (!"whisper-large-v3".equals(model) && !"whisper-large-v3-turbo".equals(model)) {
-                        model = "whisper-large-v3";
+                        model = "whisper-large-v3-turbo";
                     }
                     editor.putString(KEY_SPEECH_MODEL, model);
                 }
@@ -184,6 +307,66 @@ final class OverlayStore {
                     String model = patch.optString("chatModel", "qwen/qwen3.8-27b").trim();
                     if (!model.matches("[A-Za-z0-9][A-Za-z0-9._/-]{1,79}")) model = "qwen/qwen3.8-27b";
                     editor.putString(KEY_CHAT_MODEL, model);
+                }
+                if (patch.has("atriumUnlocked")) {
+                    editor.putBoolean(KEY_ATRIUM_UNLOCKED, patch.optBoolean("atriumUnlocked", false));
+                }
+                if (patch.has("atriumEnabled")) {
+                    editor.putBoolean(KEY_ATRIUM_ENABLED, patch.optBoolean("atriumEnabled", false));
+                }
+                if (patch.has("atriumGatewayUrl")) {
+                    String url = patch.optString("atriumGatewayUrl", "").trim();
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) url = "";
+                    if (url.length() > 300) url = url.substring(0, 300);
+                    while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+                    editor.putString(KEY_ATRIUM_GATEWAY, url);
+                }
+                if (patch.has("atriumEmail")) {
+                    String email = patch.optString("atriumEmail", "").trim();
+                    if (email.length() > 200) email = email.substring(0, 200);
+                    editor.putString(KEY_ATRIUM_EMAIL, email);
+                }
+                if (patch.has("atriumRefreshToken")) {
+                    String token = patch.optString("atriumRefreshToken", "").trim();
+                    if (token.length() > 4000) token = token.substring(0, 4000);
+                    editor.putString(KEY_ATRIUM_REFRESH, token);
+                }
+                if (patch.has("atriumSpeak")) {
+                    editor.putBoolean(KEY_ATRIUM_SPEAK, patch.optBoolean("atriumSpeak", true));
+                }
+                if (patch.has("atriumVoiceLang")) {
+                    String lang = patch.optString("atriumVoiceLang", DEFAULT_ATRIUM_VOICE_LANG).trim();
+                    boolean valid = false;
+                    for (String allowed : ATRIUM_VOICE_LANGS) {
+                        if (allowed.equals(lang)) {
+                            valid = true;
+                            break;
+                        }
+                    }
+                    editor.putString(KEY_ATRIUM_VOICE_LANG, valid ? lang : DEFAULT_ATRIUM_VOICE_LANG);
+                }
+                if (patch.has("atriumVoiceName")) {
+                    String name = patch.optString("atriumVoiceName", "").trim();
+                    if (name.length() > 200) name = name.substring(0, 200);
+                    editor.putString(KEY_ATRIUM_VOICE_NAME, name);
+                }
+                if (patch.has("atriumVoiceVolume")) {
+                    double volume = patch.optDouble("atriumVoiceVolume", 0.9);
+                    if (!Double.isNaN(volume)) {
+                        editor.putFloat(KEY_ATRIUM_VOICE_VOLUME, (float) Math.max(0.0, Math.min(1.0, volume)));
+                    }
+                }
+                if (patch.has("atriumVoiceRate")) {
+                    double rate = patch.optDouble("atriumVoiceRate", 1.0);
+                    if (!Double.isNaN(rate)) {
+                        editor.putFloat(KEY_ATRIUM_VOICE_RATE, (float) Math.max(0.5, Math.min(2.0, rate)));
+                    }
+                }
+                if (patch.has("atriumVoicePitch")) {
+                    double pitch = patch.optDouble("atriumVoicePitch", 1.0);
+                    if (!Double.isNaN(pitch)) {
+                        editor.putFloat(KEY_ATRIUM_VOICE_PITCH, (float) Math.max(0.0, Math.min(2.0, pitch)));
+                    }
                 }
                 editor.apply();
             } catch (JSONException ignored) {

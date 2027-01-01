@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId "app.openwisper.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 16
+        versionCode 17
         versionName "1.7.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
