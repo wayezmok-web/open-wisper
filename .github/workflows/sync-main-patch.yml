@@ -18,17 +18,30 @@ jobs:
       - name: Rebuild and apply patch
         run: |
           cd mainrepo
-          echo "PWD: $(pwd)"
+          set +e
+          echo "=== ls .sync ==="
           ls -la .sync/
-          base64 -d .sync/patch.b64 > /tmp/patch.xz; echo "base64 exit: $?"
-          xz -d /tmp/patch.xz; echo "xz exit: $?"
+          echo "=== base64 ==="
+          base64 -d .sync/patch.b64 > /tmp/patch.xz
+          echo "base64 exit: $?"
+          echo "=== xz ==="
+          xz -d /tmp/patch.xz
+          echo "xz exit: $?"
           ls -l /tmp/patch
-          git apply --whitespace=nowarn /tmp/patch; echo "git apply exit: $?"
+          echo "=== git apply ==="
+          git apply --whitespace=nowarn /tmp/patch
+          echo "git apply exit: $?"
+          echo "=== git status ==="
+          git status --short
+          echo "=== git diff stat ==="
+          git diff --stat HEAD
           git config user.email "openwisper@users.noreply.github.com"
           git config user.name "OpenWisper"
           git add -A
-          git commit -m "Bump version to 1.8.0" || echo "nothing to commit"
+          git commit -m "Bump version to 1.8.0"
+          echo "commit exit: $?"
           git push origin main
+          echo "push exit: $?"
       - name: Cleanup sync files
         run: |
           cd mainrepo
