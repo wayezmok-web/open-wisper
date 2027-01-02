@@ -18,6 +18,13 @@ import { normalizeLanguage, readLocalLanguage } from '../lib/languages';
 import { readLocalWisprPrefs, shapeTranscript } from '../lib/wispr';
 import type { WisprPrefs } from '../lib/wispr';
 import { addHistory } from '../lib/history';
+import {
+  askAtrium,
+  extractAtriumCommand,
+  normalizeAtriumPrefs,
+  readLocalAtriumPrefs,
+  speakAtrium,
+} from '../lib/atrium';
 
 type Phase = 'idle' | 'prompt' | 'requesting' | 'recording' | 'processing' | 'review' | 'error';
 
@@ -266,6 +273,25 @@ export function QuickRecorder() {
 
       if (!cleaned) {
         fail(lastError || 'No speech was found.');
+        return;
+      }
+    }
+
+    const atrium = normalizeAtriumPrefs(readLocalAtriumPrefs());
+    const atriumCommand = extractAtriumCommand(cleaned);
+    if (atrium.atriumUnlocked && atrium.atriumEnabled && atriumCommand) {
+      setBusyText('Asking Atrium…');
+      try {
+        const answer = await askAtrium(atriumCommand, atrium, groqKey, speechConfig.wispr.chatModel);
+        if (runId !== runIdRef.current) return;
+        if (atrium.atriumSpeak) speakAtrium(answer.reply, atrium);
+        void addHistory(api, answer.reply);
+        await deliverToClipboard(answer.reply, runId);
+        return;
+      } catch (atriumError) {
+        if (runId === runIdRef.current) {
+          fail(atriumError instanceof Error ? atriumError.message : 'Atrium did not answer.');
+        }
         return;
       }
     }

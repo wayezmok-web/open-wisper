@@ -27,6 +27,7 @@ import {
 import {
   ATRIUM_VOICE_LANGS,
   askAtrium,
+  extractAtriumCommand,
   getSpeechVoices,
   normalizeAtriumPrefs,
   speakAtrium,
@@ -847,10 +848,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
 
     const atriumAtStart = normalizeAtriumPrefs(settings);
-    if (atriumAtStart.atriumUnlocked && atriumAtStart.atriumEnabled) {
+    const atriumCommand = extractAtriumCommand(cleaned);
+    if (atriumAtStart.atriumUnlocked && atriumAtStart.atriumEnabled && atriumCommand) {
       setBusyText('Asking Atrium…');
       try {
-        const answer = await askAtrium(cleaned, atriumAtStart, groqKey, wispr.chatModel);
+        const answer = await askAtrium(atriumCommand, atriumAtStart, groqKey, wispr.chatModel);
         if (runId !== runIdRef.current) return;
         if (answer.refreshToken) updateSetting({ atriumRefreshToken: answer.refreshToken });
         setReviewText(answer.reply);

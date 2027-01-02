@@ -1052,17 +1052,10 @@ export function SettingsPanel() {
                   <span>Atrium</span>
                   <span className="settings-value">{usingAtrium ? 'On' : 'Off'}</span>
                 </span>
-                <label className="settings-check">
-                  <input
-                    type="checkbox"
-                    checked={atrium.atriumEnabled}
-                    onChange={(event) => void changeAtrium({ atriumEnabled: event.target.checked })}
-                  />
-                  <span>
-                    Use Atrium
-                    <small>Ask Atrium in AI chat and let the bubble talk to Atrium.</small>
-                  </span>
-                </label>
+                <p className="settings-note">
+                  Atrium is always linked. Dictation stays local until you start with “Atrium” or
+                  “Jarvis”, then the command goes to Atrium.
+                </p>
 
                 <label className="settings-field">
                   <span className="settings-row">
@@ -1133,22 +1126,6 @@ export function SettingsPanel() {
                       disabled={atriumBusy}
                     >
                       Disconnect
-                    </button>
-                  )}
-                  {atrium.atriumAccessCode && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() =>
-                        void changeAtrium({
-                          atriumAccessCode: '',
-                          atriumUnlocked: false,
-                          atriumEnabled: false,
-                        })
-                      }
-                      disabled={atriumBusy}
-                    >
-                      Remove code
                     </button>
                   )}
                   <button
