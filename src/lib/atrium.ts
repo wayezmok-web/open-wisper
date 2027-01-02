@@ -2,14 +2,15 @@ import { cleanGroqKey } from './groq';
 import { groqText } from './wispr';
 
 /**
- * Hidden Atrium connection and speech controls.
+ * Permanent Atrium connection and speech controls.
  *
- * ATRIUM gives the user a one-time code that looks like
- * atrium-XXXXX-XXXXX-XXXXX-XXXXX. The ATRIUM AI gateway checks that code at
- * POST /v1/openwisper. Older builds used one fixed code; its SHA-256 digest
- * is still accepted below so existing devices keep working.
+ * Atrium is linked by a built-in access code. The ATRIUM AI gateway checks the
+ * code at POST /v1/openwisper. Dictation stays local until a transcript starts
+ * with "Atrium" (or "Jarvis"); then the command after the wake word is sent to
+ * Atrium. Older one-time codes remain accepted by the gateway.
  */
 const ACCESS_CODE_HASH = 'df9d2a65fac831aaf109ee0949db030da1ce767d9a442db5b36ce1aa672b2bc5';
+const ATRIUM_LINK_CODE = 'atrium-link-7c4e9f2a1b6d8e3f5a0c';
 const ATRIUM_BRIDGE_URL = String(
   (import.meta.env?.VITE_ATRIUM_BRIDGE_URL as string | undefined) ||
     'https://atrium-ai-gateway.wayezmok.workers.dev',
@@ -47,11 +48,11 @@ export interface AtriumPrefs {
 }
 
 export const DEFAULT_ATRIUM_PREFS: AtriumPrefs = {
-  atriumUnlocked: false,
-  atriumEnabled: false,
+  atriumUnlocked: true,
+  atriumEnabled: true,
   atriumGatewayUrl: '',
   atriumEmail: '',
-  atriumAccessCode: '',
+  atriumAccessCode: ATRIUM_LINK_CODE,
   atriumRefreshToken: '',
   atriumSpeak: true,
   atriumVoiceLang: 'en-CA',
@@ -93,11 +94,12 @@ export function normalizeAtriumPrefs(input: Partial<AtriumPrefs> | null | undefi
   const rate = Number(source.atriumVoiceRate);
   const pitch = Number(source.atriumVoicePitch);
   return {
-    atriumUnlocked: source.atriumUnlocked === true,
-    atriumEnabled: source.atriumEnabled === true,
+    // The connection is permanent and built into this build.
+    atriumUnlocked: true,
+    atriumEnabled: true,
     atriumGatewayUrl: normalizeGatewayUrl(source.atriumGatewayUrl),
     atriumEmail: cleanString(source.atriumEmail, 200),
-    atriumAccessCode: cleanString(source.atriumAccessCode, 200),
+    atriumAccessCode: ATRIUM_LINK_CODE,
     atriumRefreshToken: cleanString(source.atriumRefreshToken, 4000),
     atriumSpeak: source.atriumSpeak !== false,
     atriumVoiceLang: normalizeVoiceLang(source.atriumVoiceLang),
@@ -128,6 +130,14 @@ export function writeLocalAtriumPrefs(patch: Partial<AtriumPrefs>): AtriumPrefs 
     // Local storage is optional.
   }
   return next;
+}
+
+/** Returns the command after "Atrium" or "Jarvis". Empty when the wake word is absent. */
+export function extractAtriumCommand(transcript: string): string {
+  const match = /^\s*(?:(?:hey|ok|okay)\s+)?(?:atrium|jarvis)\b[\s,.:;!?-]*(.*)$/i.exec(
+    String(transcript || '').trim(),
+  );
+  return match ? (match[1] || '').trim() : '';
 }
 
 interface BridgeError {
