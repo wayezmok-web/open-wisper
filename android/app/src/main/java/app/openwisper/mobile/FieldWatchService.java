@@ -282,6 +282,32 @@ public class FieldWatchService extends AccessibilityService {
         return out[0];
     }
 
+    /** Insert a quick key, emoji or clipboard text, including a space or a new line. */
+    static String quickInsertBlocking(String text) {
+        final FieldWatchService svc = instance;
+        if (svc == null || !connected) return null;
+        final String value = text == null ? "" : text;
+        if (value.isEmpty()) {
+            return resultJson(false, false, false, "There is no text to insert.");
+        }
+        final String[] out = new String[1];
+        final CountDownLatch latch = new CountDownLatch(1);
+        svc.handler.post(() -> svc.insertAsync(value, json -> {
+            out[0] = json;
+            latch.countDown();
+        }));
+        try {
+            latch.await(INSERT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (out[0] == null) {
+            svc.copyToClipboard(value);
+            return resultJson(false, true, false, "Copied. The text box did not answer in time. Tap the text box and try again.");
+        }
+        return out[0];
+    }
+
     private void insertAsync(String text, InsertDone done) {
         attempt(text, 0, done);
     }
@@ -334,7 +360,8 @@ public class FieldWatchService extends AccessibilityService {
             setCursor(node, s);
         }
         String pad = "";
-        if (before != null && s > 0 && s <= before.length()
+        boolean spacing = text != null && !text.isEmpty() && text.trim().isEmpty();
+        if (!spacing && before != null && s > 0 && s <= before.length()
             && !Character.isWhitespace(before.charAt(s - 1))) {
             pad = " ";
         }
@@ -379,8 +406,12 @@ public class FieldWatchService extends AccessibilityService {
             refresh(node);
             String after = readText(node);
             String probe = probe(text);
-            boolean landed = after != null && !probe.isEmpty() && after.contains(probe)
-                && (before == null || !before.contains(probe) || after.length() > before.length());
+            boolean spacing = text != null && !text.isEmpty() && text.trim().isEmpty();
+            boolean landed = after != null && (
+                (!probe.isEmpty() && after.contains(probe)
+                    && (before == null || !before.contains(probe) || after.length() > before.length()))
+                || (spacing && (before == null || after.length() > before.length()))
+            );
             boolean shrank = before != null && after != null && after.length() < before.length();
 
             if (landed) {
@@ -450,8 +481,10 @@ public class FieldWatchService extends AccessibilityService {
         String now = readText(node);
         if (now == null) return false;
         String probe = probe(text);
+        boolean spacing = text != null && !text.isEmpty() && text.trim().isEmpty();
         if (!now.equals(before)) {
             // Something changed already (a late paste or the app). Do not overwrite it.
+            if (spacing) return now.length() > before.length();
             return !probe.isEmpty() && now.contains(probe);
         }
         int cut = Math.max(0, Math.min(before.length(), s));
@@ -470,6 +503,9 @@ public class FieldWatchService extends AccessibilityService {
         String after = readText(node);
         if (after == null) return true;
         if (!probe.isEmpty() && after.contains(probe) && after.length() >= before.length()) {
+            return true;
+        }
+        if (spacing && after.length() >= before.length() && !after.equals(before)) {
             return true;
         }
         if (!after.equals(before)) restore(node, before);
