@@ -163,6 +163,7 @@ declare global {
     ready: () => void;
     phase: (payload: { phase: OverlayPhase; view: 'bubble' | 'bar' | 'review' | 'settings' }) => void;
     insertText: (text: string) => Promise<InsertTextResult>;
+    quickInsert?: (text: string) => Promise<InsertTextResult>;
     copyText: (text: string) => Promise<boolean>;
     dismiss: () => Promise<{ ok: boolean }>;
     requestMicPermission: () => Promise<{ ok: boolean }>;
@@ -182,6 +183,7 @@ declare global {
     openExternal?: (url: string) => void;
     hide: () => void;
     moveBubble?: (dx: number, dy: number) => void;
+    endBubbleDrag?: () => void;
     getBubbleState?: () => Promise<BubbleState>;
     startBubble?: () => Promise<BubbleState>;
     stopBubble?: () => Promise<BubbleState>;

@@ -10,7 +10,7 @@ The bubble is its own window. It is separate from the app window, stays on top o
 
 1. Click inside a supported text field. A small glass microphone bubble appears next to the field. It hides again when the field loses focus.
 2. Click the bubble. The first time, OpenWisper asks **Use the microphone?** and you press **Allow**.
-3. The bubble expands into a horizontal audio bar. Speak. The copper waveform wiggles with your real microphone input and the timer counts up.
+3. The bubble expands into a horizontal audio bar. Speak. A fine orange mesh wave moves with your voice and stays flat in silence. The timer counts up.
 4. Press **Stop**. The bar shows the transcription progress.
 5. The text goes straight into the open text field or text file. No review box opens. On Windows and macOS the bubble does not take focus, so it pastes into the app you used last.
 6. If the original window is gone or auto-paste fails, the text is copied to the clipboard and stays on screen so you can paste it yourself.
@@ -86,7 +86,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Android: `OpenWisper-for-Android.apk` (one file for Android)
 - iPhone and iPad: `OpenWisper-for-Apple.ipa`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.7.9_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.8.0_amd64.deb`.
 
 The Apple `.ipa` is not signed. iPhone and iPad do not install an unsigned app by themselves. To run it, sign it with your Apple ID through Xcode, AltStore or Sideloadly. The iOS app has the same settings, dictation modes, languages, Groq key, AI chat and clipboard screen as the Android app window. Apple does not allow an app to draw over other apps or type into them, so the floating bubble and its text field typing are only on the desktop and Android.
 
@@ -198,7 +198,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper-for-Android.apk`. This is the only Android file on the release page. The Android app has the settings, AI chat and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap **Turn on text field detection** to make the bubble follow the open text field, hide when the field closes, and type dictation into the field. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.7.9 and Android version code 18. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.8.0 and Android version code 19. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ### iPhone and iPad app
 

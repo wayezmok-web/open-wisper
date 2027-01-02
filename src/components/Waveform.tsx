@@ -10,26 +10,28 @@ interface WaveformProps {
   levelSource?: () => number;
 }
 
-const BAR_COUNT = 52;
-const IDLE_HEIGHTS = Array.from({ length: BAR_COUNT }, (_, index) => {
-  const x = index / (BAR_COUNT - 1);
-  const envelope = Math.pow(Math.sin(Math.PI * x), 0.7);
-  const texture = 0.45 + 0.3 * Math.sin(index * 0.72 + 1.2) + 0.25 * Math.sin(index * 0.27);
-  return Math.max(0.1, envelope * (0.35 + 0.55 * Math.abs(texture)));
+const STRANDS = 12;
+const MAX_POINTS = 64;
+const TICK_MS = 40;
+const STRAND_STYLES = Array.from({ length: STRANDS }, (_, strand) => {
+  const k = strand / (STRANDS - 1);
+  const red = Math.round(232 + 23 * k);
+  const green = Math.round(93 + 45 * k);
+  const blue = Math.round(4 + 27 * k);
+  const alpha = ((120 + 125 * k) / 255).toFixed(3);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 });
 
 /**
- * Canvas waveform. It shows a quiet resting shape while idle and live mic energy
- * while recording. Drawing is kept inside requestAnimationFrame so React does
- * not re-render on every audio frame.
+ * Fine orange mesh wave driven by the voice, like the Wispr bubble.
+ * It is flat and still in silence. The quietest recent sound becomes the room
+ * noise floor, so the wave follows the voice and not the background hum.
+ * Drawing is kept out of React so the overlay does not re-render per frame.
  */
 export function Waveform({ phase, analyserRef, levelSource }: WaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const levelSourceRef = useRef(levelSource);
   levelSourceRef.current = levelSource;
-  const levelsRef = useRef<number[]>(IDLE_HEIGHTS.map((value) => value * 0.38));
-  const dimsRef = useRef({ width: 0, height: 0, dpr: 1 });
-  const frameRef = useRef(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -37,99 +39,82 @@ export function Waveform({ phase, analyserRef, levelSource }: WaveformProps) {
     const context = canvas.getContext('2d');
     if (!context) return;
 
-    let frequencyData: Uint8Array<ArrayBuffer> | null = null;
+    const dims = { width: 0, height: 0, dpr: 1 };
+    let floorDb = -50;
+    let level = 0;
+    let wavePhase = 0;
+    let ticker = 0;
+    let timeData: Uint8Array<ArrayBuffer> | null = null;
 
-    function draw(time: number, schedule: boolean): void {
-      const { width, height } = dimsRef.current;
+    function draw(): void {
+      const { width, height } = dims;
       if (width <= 0 || height <= 0) return;
-
       context!.clearRect(0, 0, width, height);
-
-      const gap = Math.max(2.5, Math.min(6, (width / BAR_COUNT) * 0.42));
-      const barWidth = Math.max(2, (width - gap * (BAR_COUNT - 1)) / BAR_COUNT);
+      context!.lineWidth = Math.max(1, height / 45);
       const middle = height / 2;
+      // Use fewer points on small bars so cheap phones keep a smooth frame rate.
+      const points = Math.max(32, Math.min(MAX_POINTS, Math.round(width / 4)));
 
-      let analyser: AnalyserNode | null = null;
-      if (phase === 'recording' && analyserRef.current) {
-        analyser = analyserRef.current;
-        if (!frequencyData || frequencyData.length !== analyser.frequencyBinCount) {
-          frequencyData = new Uint8Array(analyser.frequencyBinCount);
-        }
-        analyser.getByteFrequencyData(frequencyData);
-      }
-
-      for (let index = 0; index < BAR_COUNT; index += 1) {
-        const progress = index / (BAR_COUNT - 1);
-        const idle = IDLE_HEIGHTS[index];
-        let target = idle * 0.38;
-        let color = 'rgba(245, 240, 229, 0.24)';
-        let smoothing = 0.14;
-
-        if (phase === 'recording') {
-          let value = 0;
-          if (analyser && frequencyData) {
-            // Focus on the part of the spectrum where the human voice lives.
-            const usable = Math.min(frequencyData.length, 84);
-            const mapped = Math.pow(progress, 1.55) * (usable - 1);
-            const bin = Math.floor(mapped);
-            const a = frequencyData[bin] ?? 0;
-            const b = frequencyData[Math.min(usable - 1, bin + 1)] ?? a;
-            const c = frequencyData[Math.min(usable - 1, bin + 2)] ?? a;
-            const average = (a + b + c) / 3 / 255;
-            value = Math.pow(average, 1.25) * 3.1;
-          } else if (levelSourceRef.current) {
-            const level = Math.max(0, Math.min(1, Number(levelSourceRef.current()) || 0));
-            value = Math.min(1, level * 4.4) * (0.45 + 0.55 * idle);
-          }
-          // A small moving ripple keeps the bar alive between loud moments.
-          const ripple =
-            (Math.sin(time * 0.007 + index * 0.7) * 0.5 + 0.5) *
-            (Math.sin(time * 0.0041 - index * 0.31 + 0.8) * 0.5 + 0.5);
-          target = Math.max(0.06, Math.min(1, value + ripple * 0.16));
-          smoothing = 0.46;
-        } else if (phase === 'processing') {
-          const wave =
-            (Math.sin(time * 0.005 + index * 0.42) * 0.5 + 0.5) *
-            (Math.sin(time * 0.0032 - index * 0.23 + 1.3) * 0.5 + 0.5);
-          target = 0.12 + 0.5 * wave * idle * 1.9;
-          smoothing = 0.22;
-        } else if (phase === 'requesting') {
-          const shimmer = Math.sin(time * 0.005 - index * 0.35) * 0.5 + 0.5;
-          target = 0.06 + 0.16 * shimmer * idle;
-          color = 'rgba(245, 240, 229, 0.34)';
-          smoothing = 0.14;
-        }
-
-        levelsRef.current[index] += (target - levelsRef.current[index]) * smoothing;
-        const level = Math.max(0, Math.min(1, levelsRef.current[index]));
-        const barHeight = Math.max(3, level * (height - 14));
-        const x = index * (barWidth + gap);
-        const y = middle - barHeight / 2;
-        const radius = Math.min(barWidth / 2, 4);
-
-        if (phase === 'recording') {
-          // Copper tone: deep copper at the base, light copper on tall bars.
-          const red = Math.round(181 + 67 * level);
-          const green = Math.round(103 + 57 * level);
-          const blue = Math.round(63 + 49 * level);
-          color = `rgb(${red}, ${green}, ${blue})`;
-        } else if (phase === 'processing') {
-          color = `rgba(232, 138, 92, ${(0.55 + 0.4 * level).toFixed(3)})`;
-        }
-
-        context!.fillStyle = color;
+      for (let strand = 0; strand < STRANDS; strand += 1) {
+        const k = strand / (STRANDS - 1);
         context!.beginPath();
-        if (typeof context!.roundRect === 'function') {
-          context!.roundRect(x, y, barWidth, barHeight, radius);
-        } else {
-          context!.rect(x, y, barWidth, barHeight);
+        for (let point = 0; point <= points; point += 1) {
+          const x = point / points;
+          const envelope =
+            Math.pow(Math.max(0, Math.sin(Math.PI * x)), 1.3) *
+            (0.65 + 0.35 * Math.sin(14 * x - 0.7 * wavePhase));
+          const wave =
+            0.65 * Math.sin(19 * x - wavePhase + 3.6 * k) +
+            0.35 * Math.sin(31 * x + 0.6 * wavePhase + 6 * k);
+          const y = middle + height * 0.6 * level * envelope * wave * (0.45 + 0.55 * k);
+          if (point === 0) context!.moveTo(0, y);
+          else context!.lineTo(width * x, y);
         }
-        context!.fill();
+        // Deep to bright orange (#E85D04 to #FF8A1F).
+        context!.strokeStyle = STRAND_STYLES[strand];
+        context!.stroke();
       }
+    }
 
-      if (schedule && phase !== 'idle') {
-        frameRef.current = window.requestAnimationFrame((nextTime) => draw(nextTime, true));
+    function readAmplitude(): number {
+      if (phase === 'recording') {
+        const analyser = analyserRef.current;
+        if (analyser) {
+          if (!timeData || timeData.length !== analyser.fftSize) {
+            timeData = new Uint8Array(analyser.fftSize);
+          }
+          analyser.getByteTimeDomainData(timeData);
+          let sum = 0;
+          for (let index = 0; index < timeData.length; index += 1) {
+            const value = (timeData[index] - 128) / 128;
+            sum += value * value;
+          }
+          return Math.min(1, Math.sqrt(sum / timeData.length) * 2.2);
+        }
+        if (levelSourceRef.current) {
+          const value = Number(levelSourceRef.current());
+          return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+        }
+        return 0;
       }
+      // While the text is being made, show a gentle moving wave.
+      if (phase === 'processing') return 0.3;
+      return 0;
+    }
+
+    function tick(): void {
+      const amplitude = readAmplitude();
+      let target = 0;
+      if (amplitude > 0) {
+        // A recorder that is still starting reports 0. That is not the room.
+        const db = 20 * Math.log10(amplitude);
+        floorDb = Math.min(db, floorDb + 0.1, -30);
+        target = Math.sqrt(Math.min(1, Math.max(0, (db - Math.max(floorDb, -55) - 6) / 24)));
+      }
+      level += (target - level) * (target > level ? 0.5 : 0.2);
+      if (level < 0.02) level = 0;
+      if (level > 0) wavePhase += 0.12 + 0.2 * level;
+      draw();
     }
 
     function resize(): void {
@@ -138,35 +123,35 @@ export function Waveform({ phase, analyserRef, levelSource }: WaveformProps) {
       const width = Math.max(1, Math.round(rect.width));
       const height = Math.max(1, Math.round(rect.height));
       if (
-        dimsRef.current.width === width &&
-        dimsRef.current.height === height &&
-        dimsRef.current.dpr === dpr
+        dims.width === width &&
+        dims.height === height &&
+        dims.dpr === dpr
       ) {
         return;
       }
-      dimsRef.current = { width, height, dpr };
+      dims.width = width;
+      dims.height = height;
+      dims.dpr = dpr;
       canvas!.width = Math.round(width * dpr);
       canvas!.height = Math.round(height * dpr);
       context!.setTransform(dpr, 0, 0, dpr, 0, 0);
-      draw(performance.now(), false);
-    }
-
-    if (phase === 'idle') {
-      levelsRef.current = IDLE_HEIGHTS.map((value) => value * 0.38);
+      draw();
     }
 
     resize();
-    draw(performance.now(), false);
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
 
-    if (phase !== 'idle') {
-      frameRef.current = window.requestAnimationFrame((time) => draw(time, true));
+    if (phase === 'recording' || phase === 'processing') {
+      tick();
+      ticker = window.setInterval(tick, TICK_MS);
+    } else {
+      draw();
     }
 
     return () => {
       observer.disconnect();
-      window.cancelAnimationFrame(frameRef.current);
+      window.clearInterval(ticker);
     };
   }, [phase, analyserRef]);
 

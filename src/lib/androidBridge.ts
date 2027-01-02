@@ -40,6 +40,7 @@ interface AndroidNative {
   clearHistory: () => boolean;
   copyText: (text: string) => boolean;
   insertText?: (text: string) => string;
+  quickInsert?: (text: string) => string;
   openUrl?: (url: string) => boolean;
   openUpdate?: (url: string) => boolean;
   canInstallUpdates?: () => boolean;
@@ -51,6 +52,7 @@ interface AndroidNative {
   requestMicPermission: () => boolean;
   phase?: (phase: string, view: string) => void;
   moveBubble?: (dx: number, dy: number) => void;
+  endBubbleDrag?: () => void;
   ready?: () => void;
   dismiss?: () => boolean;
   getBubbleState?: () => string;
@@ -293,6 +295,24 @@ export function installAndroidBridge(): void {
           : 'The text could not go into the text box or the clipboard.',
       });
     },
+    quickInsert: native.quickInsert
+      ? (text) => {
+          const raw = safeCall(() => native.quickInsert!(text));
+          if (!raw) return Promise.resolve({ ok: false, inserted: false, copied: false, message: 'Could not send the text.' });
+          try {
+            const parsed = JSON.parse(raw) as Partial<InsertTextResult>;
+            return Promise.resolve({
+              ok: parsed.ok !== false,
+              inserted: Boolean(parsed.inserted),
+              copied: Boolean(parsed.copied),
+              needsPermission: Boolean(parsed.needsPermission),
+              message: typeof parsed.message === 'string' ? parsed.message : undefined,
+            });
+          } catch {
+            return Promise.resolve({ ok: false, inserted: false, copied: false, message: 'Could not send the text.' });
+          }
+        }
+      : undefined,
     copyText: (text) => Promise.resolve(Boolean(safeCall(() => native.copyText(text)))),
     dismiss: () => Promise.resolve({ ok: Boolean(safeCall(() => (native.dismiss ? native.dismiss() : true))) }),
     requestMicPermission: () =>
@@ -347,6 +367,11 @@ export function installAndroidBridge(): void {
     },
     hide: () => undefined,
     moveBubble: (dx, dy) => native.moveBubble?.(dx, dy),
+    endBubbleDrag: native.endBubbleDrag
+      ? () => {
+          safeCall(() => native.endBubbleDrag!());
+        }
+      : undefined,
     getBubbleState: native.getBubbleState
       ? () => Promise.resolve(parseBubbleState(safeCall(() => native.getBubbleState!())))
       : undefined,

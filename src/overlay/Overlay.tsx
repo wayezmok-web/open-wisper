@@ -16,7 +16,14 @@ import type { ModelId } from '../lib/models';
 import { WhisperClient } from '../lib/transcribeClient';
 import { cleanGroqKey, transcribeWithGroq } from '../lib/groq';
 import { LANGUAGES, normalizeLanguage } from '../lib/languages';
-import { readLocalWisprPrefs, shapeTranscript } from '../lib/wispr';
+import {
+  TARGET_LANGUAGES,
+  WISPR_MODES,
+  normalizeMode,
+  normalizeTargetLanguage,
+  readLocalWisprPrefs,
+  shapeTranscript,
+} from '../lib/wispr';
 import {
   ATRIUM_VOICE_LANGS,
   askAtrium,
@@ -37,6 +44,48 @@ interface OverlayPrefs {
 
 const PREFS_KEY = 'localflow.prefs.v1';
 const MIC_KEY = 'openwisper.micAllowed.v1';
+const THEME_KEY = 'openwisper.bubbleTheme.v1';
+const EMOJI_KEY = 'openwisper.recentEmojis.v1';
+const EMOJIS = [
+  '😀', '😂', '😊', '😍', '🥰', '😎', '🤔', '😅',
+  '🙏', '👍', '👎', '👏', '🔥', '❤️', '✨', '🎉',
+  '✅', '❌', '💡', '📌', '⚠️', '😢', '😡', '🤯',
+  '🥳', '😴', '🤝', '💯', '🚀', '☕', '🍕', '🎯',
+];
+
+function readBubbleTheme(): 'dark' | 'light' {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function saveBubbleTheme(theme: 'dark' | 'light'): void {
+  try {
+    window.localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Local storage is optional.
+  }
+}
+
+function readRecentEmojis(): string[] {
+  try {
+    const raw = window.localStorage.getItem(EMOJI_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string').slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentEmojis(list: string[]): void {
+  try {
+    window.localStorage.setItem(EMOJI_KEY, JSON.stringify(list.slice(0, 8)));
+  } catch {
+    // Local storage is optional.
+  }
+}
 
 function isCleanupMode(value: unknown): value is CleanupMode {
   return value === 'raw' || value === 'clean' || value === 'email' || value === 'bullets';
@@ -140,15 +189,31 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const [installPermission, setInstallPermission] = useState<boolean | null>(null);
   const [updateState, setUpdateState] = useState<AndroidUpdateState | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [bubbleTheme, setBubbleTheme] = useState<'dark' | 'light'>(readBubbleTheme);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [actionNote, setActionNote] = useState('');
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(readRecentEmojis);
 
   const streamRef = useRef<MediaStream | null>(null);
   const pcmRef = useRef<PcmRecording | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const ignoreClickUntilRef = useRef(0);
-  const dragRef = useRef<{ id: number; x: number; y: number; timer: number | null } | null>(null);
+  const suppressClickRef = useRef(false);
+  const dragRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+    pendingX: number;
+    pendingY: number;
+    frame: number | null;
+    timer: number | null;
+  } | null>(null);
   const timerIdRef = useRef<number | null>(null);
   const successTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const actionTimerRef = useRef<number | null>(null);
   const recStartRef = useRef(0);
   const runIdRef = useRef(0);
   const clientRef = useRef<WhisperClient | null>(null);
@@ -162,6 +227,8 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const bubbleShape = settings?.bubbleShape ?? 'rounded';
   const bubbleColor = settings?.bubbleColor ?? '';
   const language = normalizeLanguage(settings?.language);
+  const wisprMode = normalizeMode(settings?.mode);
+  const targetLanguage = normalizeTargetLanguage(settings?.targetLanguage);
   const atrium = normalizeAtriumPrefs(settings);
   const atriumVoiceChoices = atriumVoices.filter((voice) =>
     voice.lang.toLowerCase().startsWith(atrium.atriumVoiceLang.slice(0, 2).toLowerCase()),
@@ -367,6 +434,16 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   }
 
   useEffect(() => {
+    if (api.platform !== 'android') return;
+    document.documentElement.classList.add('platform-android');
+    return () => document.documentElement.classList.remove('platform-android');
+  }, [api.platform]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-light', bubbleTheme === 'light');
+  }, [bubbleTheme]);
+
+  useEffect(() => {
     const updateVoices = () => setAtriumVoices(getSpeechVoices());
     updateVoices();
     const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
@@ -431,6 +508,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     return () => {
       clearSuccessTimer();
       clearCopyTimer();
+      if (actionTimerRef.current !== null) window.clearTimeout(actionTimerRef.current);
       stopTimer();
       runIdRef.current += 1;
       abortRecorder();
@@ -454,6 +532,14 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     setUiPhase('requesting');
 
     if (hasNativeRecorder()) {
+      // Let the bar paint before the microphone starts. The native recorder
+      // call blocks the page briefly, so this keeps the tap feedback instant.
+      await new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => resolve());
+        });
+      });
+      if (runId !== runIdRef.current || getPhase() !== 'requesting') return;
       const { recording, reason } = await startNativePcmRecording();
       if (!recording) {
         if (reason === 'permission') {
@@ -984,6 +1070,8 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     bubbleColor?: string;
     autoUpdate?: boolean;
     language?: string;
+    mode?: string;
+    targetLanguage?: string;
     atriumUnlocked?: boolean;
     atriumEnabled?: boolean;
     atriumGatewayUrl?: string;
@@ -1000,6 +1088,39 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     void api.setSettings(patch).then((next) => {
       if (next) setSettings(next);
     });
+  }
+
+  function changeTheme(next: 'dark' | 'light'): void {
+    setBubbleTheme(next);
+    saveBubbleTheme(next);
+  }
+
+  function showActionNote(message: string): void {
+    setActionNote(message);
+    if (actionTimerRef.current !== null) window.clearTimeout(actionTimerRef.current);
+    actionTimerRef.current = window.setTimeout(() => {
+      actionTimerRef.current = null;
+      setActionNote('');
+    }, 2200);
+  }
+
+  async function insertQuick(text: string, label: string): Promise<void> {
+    const send = api.quickInsert ?? api.insertText;
+    try {
+      const result = await send(text);
+      if (result?.inserted) showActionNote(`${label} sent.`);
+      else if (result?.copied) showActionNote('Copied. Paste it into the text box.');
+      else showActionNote(result?.message || 'Could not send it.');
+    } catch {
+      showActionNote('Could not send it.');
+    }
+  }
+
+  function insertEmoji(emoji: string): void {
+    const next = [emoji, ...recentEmojis.filter((item) => item !== emoji)].slice(0, 8);
+    setRecentEmojis(next);
+    saveRecentEmojis(next);
+    void insertQuick(emoji, 'Emoji');
   }
 
   async function copyHistoryItem(item: HistoryItem): Promise<void> {
@@ -1034,6 +1155,19 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     }
   }
 
+  function flushBubbleMove(): void {
+    const state = dragRef.current;
+    if (!state) return;
+    state.frame = null;
+    if (!api.moveBubble) return;
+    if (state.pendingX === 0 && state.pendingY === 0) return;
+    const dx = state.pendingX;
+    const dy = state.pendingY;
+    state.pendingX = 0;
+    state.pendingY = 0;
+    api.moveBubble(dx, dy);
+  }
+
   function onBubblePointerDown(event: ReactPointerEvent<HTMLButtonElement>): void {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const target = event.currentTarget;
@@ -1043,13 +1177,25 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       // Pointer capture is optional.
     }
     clearLongPress();
-    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: null };
+    suppressClickRef.current = false;
+    dragRef.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      moved: false,
+      pendingX: 0,
+      pendingY: 0,
+      frame: null,
+      timer: null,
+    };
     if (api.platform === 'android') {
       dragRef.current.timer = window.setTimeout(() => {
         const current = dragRef.current;
-        if (!current) return;
+        if (!current || current.moved) return;
         current.timer = null;
-        ignoreClickUntilRef.current = Date.now() + 500;
+        suppressClickRef.current = true;
         openSettings('main');
       }, 420);
     }
@@ -1059,22 +1205,44 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     const state = dragRef.current;
     if (!state || state.id !== event.pointerId) return;
     if (!api.moveBubble) return;
-    const dx = event.clientX - state.x;
-    const dy = event.clientY - state.y;
-    if (Math.hypot(dx, dy) < 6) return;
-    if (state.timer !== null) {
-      window.clearTimeout(state.timer);
-      state.timer = null;
+    const dx = event.clientX - state.lastX;
+    const dy = event.clientY - state.lastY;
+    state.lastX = event.clientX;
+    state.lastY = event.clientY;
+    if (!state.moved) {
+      const totalX = event.clientX - state.startX;
+      const totalY = event.clientY - state.startY;
+      if (Math.hypot(totalX, totalY) < 6) return;
+      state.moved = true;
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+      state.pendingX = totalX;
+      state.pendingY = totalY;
+    } else {
+      state.pendingX += dx;
+      state.pendingY += dy;
     }
-    ignoreClickUntilRef.current = Date.now() + 500;
-    api.moveBubble(dx, dy);
-    state.x = event.clientX;
-    state.y = event.clientY;
+    if (state.frame === null) {
+      state.frame = window.requestAnimationFrame(flushBubbleMove);
+    }
   }
 
   function onBubblePointerUp(event: ReactPointerEvent<HTMLButtonElement>): void {
     const state = dragRef.current;
-    if (state && state.id === event.pointerId) clearLongPress();
+    if (state && state.id === event.pointerId) {
+      clearLongPress();
+      if (state.frame !== null) {
+        window.cancelAnimationFrame(state.frame);
+        state.frame = null;
+      }
+      if (state.moved) {
+        flushBubbleMove();
+        suppressClickRef.current = true;
+        api.endBubbleDrag?.();
+      }
+    }
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
     } catch {
@@ -1084,7 +1252,10 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   }
 
   function onBubbleClick(): void {
-    if (Date.now() < ignoreClickUntilRef.current) return;
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     beginFlow();
   }
 
@@ -1151,7 +1322,11 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
               : `Dictate (${shortcutLabel})`
           }
         >
-          <Icon name="mic" size={Math.round(bubbleSize * 0.42)} />
+          <svg className="orb-waves" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M4 11c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
+            <path d="M4 16c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
+            <path d="M4 21c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
+          </svg>
         </button>
         {api.platform === 'android' && api.moveBubble && (
           <button
@@ -1200,6 +1375,13 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                       <p>{item.text}</p>
                       <button
                         type="button"
+                        className="text-btn insert-btn"
+                        onClick={() => void insertQuick(item.text, 'Clipboard text')}
+                      >
+                        Insert
+                      </button>
+                      <button
+                        type="button"
                         className="icon-btn"
                         onClick={() => void copyHistoryItem(item)}
                         aria-label="Copy text"
@@ -1220,6 +1402,60 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   <Icon name="x" size={15} />
                 </button>
               </header>
+
+              <div className="setting-row sheet-look-row">
+                <span>Look</span>
+                <div className="sheet-seg" role="group" aria-label="Bubble theme">
+                  <button
+                    type="button"
+                    className={`sheet-seg-btn${bubbleTheme === 'dark' ? ' is-active' : ''}`}
+                    onClick={() => changeTheme('dark')}
+                  >
+                    Dark
+                  </button>
+                  <button
+                    type="button"
+                    className={`sheet-seg-btn${bubbleTheme === 'light' ? ' is-active' : ''}`}
+                    onClick={() => changeTheme('light')}
+                  >
+                    Light
+                  </button>
+                </div>
+              </div>
+
+              <label className="setting setting-select-row">
+                <span>Mode</span>
+                <select
+                  className="setting-select"
+                  value={wisprMode}
+                  onChange={(event) => updateSetting({ mode: event.target.value })}
+                  aria-label="Dictation mode"
+                >
+                  {WISPR_MODES.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {wisprMode === 'translate' && (
+                <label className="setting setting-select-row">
+                  <span>Translate to</span>
+                  <select
+                    className="setting-select"
+                    value={targetLanguage}
+                    onChange={(event) => updateSetting({ targetLanguage: event.target.value })}
+                    aria-label="Translate to language"
+                  >
+                    {TARGET_LANGUAGES.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <label className="setting">
                 <span className="setting-row">
@@ -1301,6 +1537,71 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   ))}
                 </select>
               </label>
+
+              <div className="quick-keys">
+                <span className="quick-keys-title">Quick keys</span>
+                <div className="quick-keys-row">
+                  <button type="button" className="key-btn" onClick={() => void insertQuick(' ', 'Space')}>
+                    Space
+                  </button>
+                  <button type="button" className="key-btn" onClick={() => void insertQuick('\n', 'New line')}>
+                    Enter
+                  </button>
+                  <button
+                    type="button"
+                    className={`key-btn${emojiOpen ? ' is-active' : ''}`}
+                    onClick={() => setEmojiOpen((open) => !open)}
+                  >
+                    Emoji
+                  </button>
+                  <button
+                    type="button"
+                    className="key-btn"
+                    onClick={() => {
+                      setEmojiOpen(false);
+                      setSettingsSection('history');
+                      void refreshHistory();
+                    }}
+                  >
+                    Clipboard
+                  </button>
+                </div>
+                {emojiOpen && (
+                  <div className="emoji-panel">
+                    {recentEmojis.length > 0 && (
+                      <>
+                        <span className="emoji-title">Recent</span>
+                        <div className="emoji-grid">
+                          {recentEmojis.map((emoji, index) => (
+                            <button
+                              key={`recent-${emoji}-${index}`}
+                              type="button"
+                              className="emoji-btn"
+                              onClick={() => insertEmoji(emoji)}
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    <span className="emoji-title">All</span>
+                    <div className="emoji-grid">
+                      {EMOJIS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          className="emoji-btn"
+                          onClick={() => insertEmoji(emoji)}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {actionNote && <p className="sheet-note">{actionNote}</p>}
+              </div>
 
               {atrium.atriumUnlocked && (
                 <div className="settings-atrium-sheet">

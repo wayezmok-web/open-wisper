@@ -74,6 +74,12 @@ public class BubbleService extends Service {
     private boolean fieldFocused = false;
     private String currentPhase = "idle";
     private boolean overlayAttached = false;
+    private final Object moveLock = new Object();
+    private float pendingMoveX = 0f;
+    private float pendingMoveY = 0f;
+    private boolean moveQueued = false;
+    private float dragRemainderX = 0f;
+    private float dragRemainderY = 0f;
 
     static boolean isRunning() {
         return running;
@@ -158,6 +164,9 @@ public class BubbleService extends Service {
     @Override
     public void onDestroy() {
         NativeRecorder.cancel();
+        if (bubbleLeftDp >= 0 && bubbleTopDp >= 0) {
+            OverlayStore.saveBubblePosition(this, bubbleLeftDp, bubbleTopDp);
+        }
         running = false;
         instance = null;
         if (webView != null) {
@@ -425,6 +434,13 @@ public class BubbleService extends Service {
     private void applyView(String view, String phase) {
         if (webView == null || params == null) return;
         updateScreenSize();
+        int previousWidth = params.width;
+        int previousHeight = params.height;
+        int previousX = params.x;
+        int previousY = params.y;
+        int previousFlags = params.flags;
+        float previousAlpha = params.alpha;
+        float previousOutline = outlineRadiusPx;
         String target = view == null ? "bubble" : view;
         if ("bubble".equals(phase)) target = "bubble";
         currentView = target;
@@ -486,16 +502,28 @@ public class BubbleService extends Service {
         }
         applyBubbleVisibility();
         if (overlayAttached) {
-            try {
-                windowManager.updateViewLayout(webView, params);
-                webView.invalidateOutline();
-            } catch (Exception ignored) {
-                // The view may be gone.
+            boolean layoutChanged =
+                previousWidth != params.width
+                    || previousHeight != params.height
+                    || previousX != params.x
+                    || previousY != params.y
+                    || previousAlpha != params.alpha;
+            if (layoutChanged) {
+                try {
+                    windowManager.updateViewLayout(webView, params);
+                } catch (Exception ignored) {
+                    // The view may be gone.
+                }
             }
-            if (focusable) {
-                webView.requestFocus();
-            } else {
-                webView.clearFocus();
+            if (Math.abs(previousOutline - outlineRadiusPx) > 0.5f) {
+                webView.invalidateOutline();
+            }
+            if (previousFlags != params.flags) {
+                if (focusable) {
+                    webView.requestFocus();
+                } else {
+                    webView.clearFocus();
+                }
             }
         }
     }
@@ -543,11 +571,40 @@ public class BubbleService extends Service {
         }
     }
 
-    private void moveBubble(float dx, float dy) {
+    /** Queue a drag step from the page. Many steps share one main-thread move. */
+    private void queueBubbleMove(float dx, float dy) {
+        if (dx == 0f && dy == 0f) return;
+        synchronized (moveLock) {
+            pendingMoveX += dx;
+            pendingMoveY += dy;
+            if (moveQueued) return;
+            moveQueued = true;
+        }
+        mainHandler.post(this::flushBubbleMove);
+    }
+
+    private void flushBubbleMove() {
+        float dx;
+        float dy;
+        synchronized (moveLock) {
+            dx = pendingMoveX;
+            dy = pendingMoveY;
+            pendingMoveX = 0f;
+            pendingMoveY = 0f;
+            moveQueued = false;
+        }
         if (webView == null || params == null || !overlayAttached) return;
         if (!"bubble".equals(currentView)) return;
-        bubbleLeftDp += Math.round(dx);
-        bubbleTopDp += Math.round(dy);
+        // Keep the leftover part of a step, so small moves add up instead of rounding away.
+        float totalX = dx + dragRemainderX;
+        float totalY = dy + dragRemainderY;
+        int stepX = Math.round(totalX);
+        int stepY = Math.round(totalY);
+        dragRemainderX = totalX - stepX;
+        dragRemainderY = totalY - stepY;
+        if (stepX == 0 && stepY == 0) return;
+        bubbleLeftDp += stepX;
+        bubbleTopDp += stepY;
         clampBubblePosition();
         params.x = dpToPx(bubbleLeftDp);
         params.y = dpToPx(bubbleTopDp);
@@ -556,7 +613,16 @@ public class BubbleService extends Service {
         } catch (Exception ignored) {
             // The view may be gone.
         }
-        OverlayStore.saveBubblePosition(this, bubbleLeftDp, bubbleTopDp);
+    }
+
+    /** Save the bubble place once when the finger lifts. */
+    private void endBubbleDrag() {
+        flushBubbleMove();
+        dragRemainderX = 0f;
+        dragRemainderY = 0f;
+        if (bubbleLeftDp >= 0 && bubbleTopDp >= 0) {
+            OverlayStore.saveBubblePosition(this, bubbleLeftDp, bubbleTopDp);
+        }
     }
 
     private void applySettingsChange() {
@@ -634,6 +700,20 @@ public class BubbleService extends Service {
             );
         }
 
+        /** Insert a quick key, emoji or clipboard text into the focused text box. */
+        @JavascriptInterface
+        public String quickInsert(String text) {
+            String result = FieldWatchService.quickInsertBlocking(text);
+            if (result != null) return result;
+            OpenWisperBridge.copyToClipboard(getApplicationContext(), text);
+            return FieldWatchService.resultJson(
+                false,
+                true,
+                true,
+                "Copied. Text field detection is off. Tap Turn on text field detection and allow it, then try again."
+            );
+        }
+
         @JavascriptInterface
         public boolean openUrl(String url) {
             return OpenWisperBridge.openBrowser(BubbleService.this, url);
@@ -700,7 +780,12 @@ public class BubbleService extends Service {
 
         @JavascriptInterface
         public void moveBubble(float dx, float dy) {
-            mainHandler.post(() -> BubbleService.this.moveBubble(dx, dy));
+            queueBubbleMove(dx, dy);
+        }
+
+        @JavascriptInterface
+        public void endBubbleDrag() {
+            mainHandler.post(BubbleService.this::endBubbleDrag);
         }
 
         @JavascriptInterface
