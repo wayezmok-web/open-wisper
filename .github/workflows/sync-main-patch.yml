@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   apply:
@@ -33,8 +34,15 @@ jobs:
       - name: Push
         run: |
           cd mainrepo
-          git push origin main
-          echo "PUSH OK"
+          if git push origin main 2>/tmp/pusherr.txt; then
+            echo "PUSH OK"
+          else
+            echo "PUSH FAILED"
+            cat /tmp/pusherr.txt
+            err=$(cat /tmp/pusherr.txt)
+            gh issue create --title "Push failed" --body "$err" 2>&1 || true
+            exit 1
+          fi
       - name: Cleanup sync files
         if: always()
         run: |
