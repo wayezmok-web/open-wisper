@@ -1082,6 +1082,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     atriumEnabled?: boolean;
     atriumGatewayUrl?: string;
     atriumEmail?: string;
+    atriumAccessCode?: string;
     atriumRefreshToken?: string;
     atriumSpeak?: boolean;
     atriumVoiceLang?: string;

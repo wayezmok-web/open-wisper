@@ -71,6 +71,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   atriumEnabled: false,
   atriumGatewayUrl: '',
   atriumEmail: '',
+  atriumAccessCode: '',
   atriumRefreshToken: '',
   atriumSpeak: true,
   atriumVoiceLang: 'en-CA',
@@ -283,6 +284,7 @@ function loadSettings() {
       atriumEnabled: parsed.atriumEnabled === true,
       atriumGatewayUrl: normalizeAtriumUrl(parsed.atriumGatewayUrl),
       atriumEmail: normalizeAtriumText(parsed.atriumEmail, 200),
+      atriumAccessCode: normalizeAtriumText(parsed.atriumAccessCode, 200),
       atriumRefreshToken: normalizeAtriumText(parsed.atriumRefreshToken, 4000),
       atriumSpeak: parsed.atriumSpeak !== false,
       atriumVoiceLang: normalizeAtriumVoiceLang(parsed.atriumVoiceLang),
@@ -392,6 +394,7 @@ function rendererSettings() {
     atriumEnabled: settings.atriumEnabled,
     atriumGatewayUrl: settings.atriumGatewayUrl,
     atriumEmail: settings.atriumEmail,
+    atriumAccessCode: settings.atriumAccessCode,
     atriumRefreshToken: settings.atriumRefreshToken,
     atriumSpeak: settings.atriumSpeak,
     atriumVoiceLang: settings.atriumVoiceLang,
@@ -569,6 +572,13 @@ function setSettingPatch(patch) {
     const next = normalizeAtriumText(patch.atriumEmail, 200);
     if (next !== settings.atriumEmail) {
       settings.atriumEmail = next;
+      changed = true;
+    }
+  }
+  if (patch.atriumAccessCode !== undefined) {
+    const next = normalizeAtriumText(patch.atriumAccessCode, 200);
+    if (next !== settings.atriumAccessCode) {
+      settings.atriumAccessCode = next;
       changed = true;
     }
   }

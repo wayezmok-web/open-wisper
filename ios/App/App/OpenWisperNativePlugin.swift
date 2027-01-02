@@ -115,6 +115,12 @@ enum OpenWisperStore {
         return value.count > 200 ? String(value.prefix(200)) : value
     }
 
+    static func atriumAccessCode() -> String {
+        let value = (defaults.string(forKey: "openwisper.atriumAccessCode") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.count > 200 ? String(value.prefix(200)) : value
+    }
+
     static func atriumRefreshToken() -> String {
         let value = (defaults.string(forKey: "openwisper.atriumRefreshToken") ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -228,6 +234,7 @@ enum OpenWisperStore {
             "atriumEnabled": atriumEnabled(),
             "atriumGatewayUrl": atriumGatewayUrl(),
             "atriumEmail": atriumEmail(),
+            "atriumAccessCode": atriumAccessCode(),
             "atriumRefreshToken": atriumRefreshToken(),
             "atriumSpeak": atriumSpeak(),
             "atriumVoiceLang": atriumVoiceLang(),
@@ -308,6 +315,11 @@ enum OpenWisperStore {
             var email = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if email.count > 200 { email = String(email.prefix(200)) }
             defaults.set(email, forKey: "openwisper.atriumEmail")
+        }
+        if let raw = patch["atriumAccessCode"] as? String {
+            var code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if code.count > 200 { code = String(code.prefix(200)) }
+            defaults.set(code, forKey: "openwisper.atriumAccessCode")
         }
         if let raw = patch["atriumRefreshToken"] as? String {
             var token = raw.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -23,6 +23,7 @@ declare global {
     atriumEnabled: boolean;
     atriumGatewayUrl: string;
     atriumEmail: string;
+    atriumAccessCode: string;
     atriumRefreshToken: string;
     atriumSpeak: boolean;
     atriumVoiceLang: string;
@@ -156,6 +157,7 @@ declare global {
       atriumEnabled?: boolean;
       atriumGatewayUrl?: string;
       atriumEmail?: string;
+      atriumAccessCode?: string;
       atriumRefreshToken?: string;
       atriumSpeak?: boolean;
       atriumVoiceLang?: string;

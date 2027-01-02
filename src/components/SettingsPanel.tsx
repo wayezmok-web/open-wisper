@@ -169,22 +169,29 @@ export function SettingsPanel() {
   }
 
   async function unlockAtrium(): Promise<void> {
-    if (!unlockCode.trim()) {
+    const code = unlockCode.trim();
+    if (!code) {
       setUnlockError('Enter the access code first.');
       return;
     }
     setAtriumBusy(true);
+    setUnlockError('');
     try {
-      const ok = await verifyAccessCode(unlockCode);
+      const ok = await verifyAccessCode(code);
       if (!ok) {
-        setUnlockError('That code is not correct.');
+        setUnlockError('That code is not correct. Create a new code in ATRIUM and paste it here.');
         return;
       }
-      await changeAtrium({ atriumUnlocked: true, atriumEnabled: true });
+      await changeAtrium({ atriumUnlocked: true, atriumEnabled: true, atriumAccessCode: code });
       setHiddenUnlockOpen(false);
       setUnlockCode('');
       setUnlockError('');
+      setAtriumStatus({ ok: true, message: 'Atrium code saved.' });
       setPage('pro');
+    } catch (error) {
+      setUnlockError(
+        error instanceof Error ? error.message : 'Could not check the code. Try again.',
+      );
     } finally {
       setAtriumBusy(false);
     }
@@ -718,7 +725,7 @@ export function SettingsPanel() {
             />
             <div className="settings-key-actions">
               <button type="button" className="btn btn-primary" onClick={() => void unlockAtrium()} disabled={atriumBusy}>
-                {atriumBusy ? 'Checking…' : 'Unlock'}
+                {atriumBusy ? 'Checking…' : 'Save code'}
               </button>
             </div>
             {unlockError && <p className="settings-note is-error">{unlockError}</p>}
@@ -1126,6 +1133,22 @@ export function SettingsPanel() {
                       disabled={atriumBusy}
                     >
                       Disconnect
+                    </button>
+                  )}
+                  {atrium.atriumAccessCode && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        void changeAtrium({
+                          atriumAccessCode: '',
+                          atriumUnlocked: false,
+                          atriumEnabled: false,
+                        })
+                      }
+                      disabled={atriumBusy}
+                    >
+                      Remove code
                     </button>
                   )}
                   <button

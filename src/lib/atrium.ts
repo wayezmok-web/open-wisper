@@ -4,10 +4,16 @@ import { groqText } from './wispr';
 /**
  * Hidden Atrium connection and speech controls.
  *
- * The access code is checked against a SHA-256 digest so the code text does
- * not appear in this file. This is a simple feature lock, not real security.
+ * ATRIUM gives the user a one-time code that looks like
+ * atrium-XXXXX-XXXXX-XXXXX-XXXXX. The ATRIUM AI gateway checks that code at
+ * POST /v1/openwisper. Older builds used one fixed code; its SHA-256 digest
+ * is still accepted below so existing devices keep working.
  */
 const ACCESS_CODE_HASH = 'df9d2a65fac831aaf109ee0949db030da1ce767d9a442db5b36ce1aa672b2bc5';
+const ATRIUM_BRIDGE_URL = String(
+  (import.meta.env?.VITE_ATRIUM_BRIDGE_URL as string | undefined) ||
+    'https://atrium-ai-gateway.wayezmok.workers.dev',
+).replace(/\/+$/, '');
 const ATRIUM_SUPABASE_URL = 'https://vnrpmxlyisjaxjwmepzo.supabase.co';
 const ATRIUM_SUPABASE_ANON_KEY = 'sb_publishable_Z6Ht6vCU_FOv6sT6I-MN8w_pde3GcmA';
 const ATRIUM_PREFS_KEY = 'openwisper.atrium.v1';
@@ -30,6 +36,7 @@ export interface AtriumPrefs {
   atriumEnabled: boolean;
   atriumGatewayUrl: string;
   atriumEmail: string;
+  atriumAccessCode: string;
   atriumRefreshToken: string;
   atriumSpeak: boolean;
   atriumVoiceLang: string;
@@ -44,6 +51,7 @@ export const DEFAULT_ATRIUM_PREFS: AtriumPrefs = {
   atriumEnabled: false,
   atriumGatewayUrl: '',
   atriumEmail: '',
+  atriumAccessCode: '',
   atriumRefreshToken: '',
   atriumSpeak: true,
   atriumVoiceLang: 'en-CA',
@@ -89,6 +97,7 @@ export function normalizeAtriumPrefs(input: Partial<AtriumPrefs> | null | undefi
     atriumEnabled: source.atriumEnabled === true,
     atriumGatewayUrl: normalizeGatewayUrl(source.atriumGatewayUrl),
     atriumEmail: cleanString(source.atriumEmail, 200),
+    atriumAccessCode: cleanString(source.atriumAccessCode, 200),
     atriumRefreshToken: cleanString(source.atriumRefreshToken, 4000),
     atriumSpeak: source.atriumSpeak !== false,
     atriumVoiceLang: normalizeVoiceLang(source.atriumVoiceLang),
@@ -121,20 +130,86 @@ export function writeLocalAtriumPrefs(patch: Partial<AtriumPrefs>): AtriumPrefs 
   return next;
 }
 
+interface BridgeError {
+  code?: unknown;
+  message?: unknown;
+}
+
+interface BridgeReply {
+  linked?: unknown;
+  reply?: unknown;
+  error?: BridgeError | string;
+}
+
+function bridgeErrorMessage(data: BridgeReply | null, status: number): string {
+  const error = data?.error;
+  const code = typeof error === 'object' && error ? String(error.code || '') : '';
+  const detail =
+    typeof error === 'string'
+      ? error
+      : typeof error?.message === 'string'
+        ? error.message
+        : '';
+  if (status === 503 || code === 'not_configured') {
+    return 'The Atrium gateway is not set up yet. Try again later.';
+  }
+  if (code === 'too_long') return 'That message is too long for Atrium. Make it shorter.';
+  if (status === 429 || code === 'budget_exceeded' || code === 'rate_limited') {
+    return 'Atrium is busy right now. Try again in a moment.';
+  }
+  return detail || 'Atrium could not answer. Try again.';
+}
+
+async function callBridge(body: Record<string, unknown>): Promise<{ response: Response; data: BridgeReply | null }> {
+  let response: Response;
+  try {
+    response = await fetch(`${ATRIUM_BRIDGE_URL}/v1/openwisper`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Could not reach Atrium. Check your internet and try again.');
+  }
+  const data = (await response.json().catch(() => null)) as BridgeReply | null;
+  return { response, data };
+}
+
 export async function verifyAccessCode(code: string): Promise<boolean> {
   const value = code.trim();
   if (!value) return false;
+
+  // Older fixed access code, checked offline when SHA-256 is available.
   try {
     const subtle = globalThis.crypto?.subtle;
-    if (!subtle) return false;
-    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
-    const hex = Array.from(new Uint8Array(digest))
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('');
-    return hex === ACCESS_CODE_HASH;
+    if (subtle) {
+      const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
+      const hex = Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('');
+      if (hex === ACCESS_CODE_HASH) return true;
+    }
   } catch {
-    return false;
+    // Use the gateway check below.
   }
+
+  const { response, data } = await callBridge({ code: value, verify: true });
+  if (response.ok) return data?.linked === true;
+  if (response.status === 401) return false;
+  throw new Error(bridgeErrorMessage(data, response.status));
+}
+
+async function accessCodeReply(message: string, code: string): Promise<string> {
+  const { response, data } = await callBridge({ code, message });
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Atrium did not accept the access code. Create a new code in ATRIUM and save it here.');
+    }
+    throw new Error(bridgeErrorMessage(data, response.status));
+  }
+  const reply = typeof data?.reply === 'string' ? data.reply.trim() : '';
+  if (!reply) throw new Error('Atrium sent an empty reply. Try again.');
+  return reply;
 }
 
 export interface SpeechVoiceOption {
@@ -389,6 +464,11 @@ export async function askAtrium(
   const text = question.trim();
   if (!text) throw new Error('Type a question first.');
   const prefs = normalizeAtriumPrefs(prefsInput);
+
+  if (prefs.atriumAccessCode) {
+    const reply = await accessCodeReply(text, prefs.atriumAccessCode);
+    return { reply, source: 'gateway' };
+  }
 
   if (prefs.atriumGatewayUrl) {
     if (!prefs.atriumRefreshToken) {

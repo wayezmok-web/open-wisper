@@ -28,6 +28,7 @@ final class OverlayStore {
     private static final String KEY_ATRIUM_ENABLED = "atrium_enabled";
     private static final String KEY_ATRIUM_GATEWAY = "atrium_gateway_url";
     private static final String KEY_ATRIUM_EMAIL = "atrium_email";
+    private static final String KEY_ATRIUM_ACCESS_CODE = "atrium_access_code";
     private static final String KEY_ATRIUM_REFRESH = "atrium_refresh_token";
     private static final String KEY_ATRIUM_SPEAK = "atrium_speak";
     private static final String KEY_ATRIUM_VOICE_LANG = "atrium_voice_lang";
@@ -171,6 +172,13 @@ final class OverlayStore {
         return value.length() > 200 ? value.substring(0, 200) : value;
     }
 
+    static String atriumAccessCode(Context context) {
+        String value = prefs(context).getString(KEY_ATRIUM_ACCESS_CODE, "");
+        if (value == null) return "";
+        value = value.trim();
+        return value.length() > 200 ? value.substring(0, 200) : value;
+    }
+
     static String atriumRefreshToken(Context context) {
         String value = prefs(context).getString(KEY_ATRIUM_REFRESH, "");
         if (value == null) return "";
@@ -240,6 +248,7 @@ final class OverlayStore {
             out.put("atriumEnabled", atriumEnabled(context));
             out.put("atriumGatewayUrl", atriumGatewayUrl(context));
             out.put("atriumEmail", atriumEmail(context));
+            out.put("atriumAccessCode", atriumAccessCode(context));
             out.put("atriumRefreshToken", atriumRefreshToken(context));
             out.put("atriumSpeak", atriumSpeak(context));
             out.put("atriumVoiceLang", atriumVoiceLang(context));
@@ -355,6 +364,11 @@ final class OverlayStore {
                     String email = patch.optString("atriumEmail", "").trim();
                     if (email.length() > 200) email = email.substring(0, 200);
                     editor.putString(KEY_ATRIUM_EMAIL, email);
+                }
+                if (patch.has("atriumAccessCode")) {
+                    String code = patch.optString("atriumAccessCode", "").trim();
+                    if (code.length() > 200) code = code.substring(0, 200);
+                    editor.putString(KEY_ATRIUM_ACCESS_CODE, code);
                 }
                 if (patch.has("atriumRefreshToken")) {
                     String token = patch.optString("atriumRefreshToken", "").trim();
