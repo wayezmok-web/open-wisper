@@ -30,9 +30,14 @@ jobs:
           git add -A
           git commit -m "Bump version to 1.8.0"
           echo "COMMIT OK"
-      - name: Push to release branch
+      - name: Push to test branch
         run: |
           cd mainrepo
-          git checkout -b release/1.8.0
-          git push origin release/1.8.0
-          echo "PUSH OK"
+          git checkout -b test/push-branch2
+          if git push origin test/push-branch2 2>/tmp/pusherr.txt; then
+            echo "PUSH OK"
+          else
+            echo "PUSH FAILED"
+            cat /tmp/pusherr.txt
+            exit 1
+          fi
