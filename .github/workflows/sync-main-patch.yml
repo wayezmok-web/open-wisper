@@ -18,10 +18,12 @@ jobs:
       - name: Rebuild and apply patch
         run: |
           cd mainrepo
-          base64 -d .sync/patch.b64 > /tmp/patch.xz
-          xz -d /tmp/patch.xz
+          echo "PWD: $(pwd)"
+          ls -la .sync/
+          base64 -d .sync/patch.b64 > /tmp/patch.xz; echo "base64 exit: $?"
+          xz -d /tmp/patch.xz; echo "xz exit: $?"
           ls -l /tmp/patch
-          git apply --whitespace=nowarn /tmp/patch
+          git apply --whitespace=nowarn /tmp/patch; echo "git apply exit: $?"
           git config user.email "openwisper@users.noreply.github.com"
           git config user.name "OpenWisper"
           git add -A
