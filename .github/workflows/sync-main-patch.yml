@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 jobs:
   apply:
@@ -39,8 +38,12 @@ jobs:
           else
             echo "PUSH FAILED"
             cat /tmp/pusherr.txt
-            err=$(cat /tmp/pusherr.txt)
-            gh issue create --title "Push failed" --body "$err" 2>&1 || true
+            git checkout -b debug/push-error
+            mkdir -p .debug
+            cp /tmp/pusherr.txt .debug/pusherr.txt
+            git add -A
+            git commit -m "Push error report" || true
+            git push origin debug/push-error || echo "debug push failed"
             exit 1
           fi
       - name: Cleanup sync files
