@@ -20,7 +20,7 @@ jobs:
           cd mainrepo
           cat .sync/p1 .sync/p2 .sync/p3 .sync/p4 | base64 -d > /tmp/patch.xz
           xz -d /tmp/patch.xz
-          git apply --whitespace=nowarn /tmp/patch
+          git apply --whitespace=nowarn --exclude=.github/workflows/desktop-release.yml /tmp/patch
           echo "APPLY OK"
       - name: Commit
         run: |
