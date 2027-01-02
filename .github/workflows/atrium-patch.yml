@@ -1,0 +1,27 @@
+name: Apply ATRIUM wake-word patch
+
+on:
+  push:
+    paths:
+      - .github/workflows/atrium-patch.yml
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node .github/scripts/apply-atrium-patch.mjs
+      - run: rm -f .github/scripts/apply-atrium-patch.mjs .github/workflows/atrium-patch.yml
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --check
+          git add -A
+          git commit -m "fix: keep OpenWisper dictation local until the Atrium wake word"
+          git push
