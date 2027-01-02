@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.8.2';
+export const APP_VERSION = '1.8.3';
 
 const RELEASES_API = 'https://api.github.com/repos/wayezmok-web/open-wisper/releases/latest';
 const RELEASES_URL = 'https://github.com/wayezmok-web/open-wisper/releases/latest';
