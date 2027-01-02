@@ -29,7 +29,7 @@ If Android 13 or newer says **Restricted setting** and keeps the accessibility s
 - Drag the bubble to move it. The app remembers its place.
 - Tap the bubble to talk, then press Stop when you finish. OpenWisper focuses the open text field, puts the cursor at the end, and pastes the text at the cursor. It then checks that the text arrived. It never deletes the old text in the box. Rich editors such as notes and docs get a paste only. For browser address bars, web search boxes, the Google search box and other single-line fields, if the paste does not arrive, OpenWisper puts the old text plus the new text into the field directly and checks it. Empty fields can also take the direct text. If an app still blocks typing, the text is copied to the clipboard and the bubble shows a message with a button to turn on text field detection. After a good paste the clipboard is put back, so the dictation is not left on it.
 - The bubble is a square with rounded corners, like an Apple app icon. It has no shadow and no box behind it. The Android window is clipped to the same rounded shape, and the page uses a transparent software layer so no black square shows.
-- Tap the small gear on the bubble to open its settings: size, opacity, language, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings. The opacity slider changes the bubble window opacity.
+- Tap the small gear on the bubble to open its settings: size, opacity, shape, color, icon, glow, wave motion, language, auto-update, clipboard history and updates. You can also hold the bubble to open the same settings. The opacity slider changes the bubble window opacity.
 - If the bubble disappears when you close the app, tap **Allow background use** in the app. Then allow battery use without limits for OpenWisper in your phone settings.
 - Tap **Hide floating bubble** in the app to close the bubble for now.
 - Tap **Turn off** in the bubble settings, or **Turn off OpenWisper** in the app, to stop the bubble and close the app. Open the app again to use it again.
@@ -40,7 +40,7 @@ The bubble starts again when you open the app. It also starts after a phone rest
 
 The main window opens at start and contains only:
 
-- **Settings**: Groq speech key (optional) with Show, Copy and a **Make a free account** screen, speech language, dictation mode Write / Polish / Translate, translate target language, speech engine, Polish and translate model, AI chat model, live Groq model refresh, custom spellings, bubble size from 44 to 72 px, bubble opacity from 40% to 100%, **Update**, **Auto-update**, **Let app install other apps** on Android and **Turn off OpenWisper**.
+- **Settings**: Groq speech key (optional) with Show, Copy and a **Make a free account** screen, speech language, dictation mode Write / Polish / Translate, translate target language, speech engine, Polish and translate model, AI chat model, live Groq model refresh, custom spellings, bubble size from 44 to 72 px, bubble opacity from 40% to 100%, bubble shape, bubble color, bubble icon (waves or mic), bubble glow and wave motion, **Update**, **Auto-update**, **Let app install other apps** on Android and **Turn off OpenWisper**.
 - **AI chat**: a text box to ask a question or ask for a message with your Groq key. The reply can be copied in one tap.
 - **Clipboard**: every transcription the app has produced, including declined ones, saved locally, newest first, with copy and clear. Later edits replace the saved take. The list keeps up to 500 texts.
 
@@ -86,7 +86,7 @@ Get the installers from the releases page: <https://github.com/wayezmok-web/open
 - Android: `OpenWisper-for-Android.apk` (one file for Android)
 - iPhone and iPad: `OpenWisper-for-Apple.ipa`
 
-The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.8.0_amd64.deb`.
+The release workflow in `.github/workflows/desktop-release.yml` builds the desktop installers for all three systems, the Android APK and the Apple IPA, and adds them to the release. On Linux, the AppImage can be run without install after you mark it as executable. The `.deb` needs `sudo apt install ./open-wisper_1.8.2_amd64.deb`.
 
 The Apple `.ipa` is not signed. iPhone and iPad do not install an unsigned app by themselves. To run it, sign it with your Apple ID through Xcode, AltStore or Sideloadly. The iOS app has the same settings, dictation modes, languages, Groq key, AI chat and clipboard screen as the Android app window. Apple does not allow an app to draw over other apps or type into them, so the floating bubble and its text field typing are only on the desktop and Android.
 
@@ -198,7 +198,7 @@ npm run android:apk
 
 The APK is written to `release/OpenWisper-for-Android.apk`. This is the only Android file on the release page. The Android app has the settings, AI chat and clipboard window and the microphone button. Tap **Show floating bubble** to show the bubble over other apps. Tap **Turn on text field detection** to make the bubble follow the open text field, hide when the field closes, and type dictation into the field. Tap the gear on the bubble for its settings, drag it to move it, and tap it to talk. The bubble starts again when you open the app, and after a phone restart if you left it on.
 
-The APK has app version 1.8.0 and Android version code 19. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
+The APK has app version 1.8.2 and Android version code 21. Android builds use the debug key in `android/openwisper-debug.keystore`, so a new APK installs over an older copy. The key is public and is not a secret. To use Groq speech in the app and the bubble, paste your own free Groq API key in the app settings and tap **Save key**.
 
 ### iPhone and iPad app
 

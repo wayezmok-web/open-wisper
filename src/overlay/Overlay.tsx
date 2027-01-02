@@ -226,6 +226,9 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
   const bubbleOpacity = settings?.bubbleOpacity ?? 0.92;
   const bubbleShape = settings?.bubbleShape ?? 'rounded';
   const bubbleColor = settings?.bubbleColor ?? '';
+  const bubbleIcon = settings?.bubbleIcon === 'mic' ? 'mic' : 'waves';
+  const bubbleGlow = settings?.bubbleGlow !== false;
+  const bubbleJiggle = settings?.bubbleJiggle !== false;
   const language = normalizeLanguage(settings?.language);
   const wisprMode = normalizeMode(settings?.mode);
   const targetLanguage = normalizeTargetLanguage(settings?.targetLanguage);
@@ -1068,6 +1071,9 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
     bubbleOpacity?: number;
     bubbleShape?: string;
     bubbleColor?: string;
+    bubbleIcon?: string;
+    bubbleGlow?: boolean;
+    bubbleJiggle?: boolean;
     autoUpdate?: boolean;
     language?: string;
     mode?: string;
@@ -1300,7 +1306,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
       <div className="overlay-root root-bubble" style={style}>
         <button
           type="button"
-          className={`bubble${api.moveBubble ? ' is-draggable' : ''}`}
+          className={`bubble${api.moveBubble ? ' is-draggable' : ''}${bubbleGlow ? '' : ' no-glow'}${bubbleJiggle ? ' is-jiggling' : ''}`}
           style={{
             borderRadius:
               bubbleShape === 'circle' ? '50%' : bubbleShape === 'square' ? '8px' : '28%',
@@ -1322,11 +1328,15 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
               : `Dictate (${shortcutLabel})`
           }
         >
-          <svg className="orb-waves" viewBox="0 0 32 32" aria-hidden="true">
-            <path d="M4 11c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
-            <path d="M4 16c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
-            <path d="M4 21c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
-          </svg>
+          {bubbleIcon === 'mic' ? (
+            <Icon name="mic" className="bubble-mic-icon" size={24} />
+          ) : (
+            <svg className="orb-waves" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M4 11c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
+              <path d="M4 16c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
+              <path d="M4 21c2.5-4 5.5-4 8 0s5.5 4 8 0 5.5-4 8 0" />
+            </svg>
+          )}
         </button>
         {api.platform === 'android' && api.moveBubble && (
           <button
@@ -1507,7 +1517,7 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                 <span>Color</span>
                 <input
                   type="color"
-                  value={bubbleColor || '#1b2429'}
+                  value={bubbleColor || '#f4610a'}
                   onChange={(event) => updateSetting({ bubbleColor: event.target.value })}
                   aria-label="Bubble color"
                 />
@@ -1521,6 +1531,39 @@ function DesktopOverlay({ api }: { api: OpenWisperDesktopApi }) {
                   Use default color
                 </button>
               )}
+
+              <label className="setting setting-select-row">
+                <span>Icon</span>
+                <select
+                  className="setting-select"
+                  value={bubbleIcon}
+                  onChange={(event) => updateSetting({ bubbleIcon: event.target.value })}
+                  aria-label="Bubble icon"
+                >
+                  <option value="waves">Waves</option>
+                  <option value="mic">Mic</option>
+                </select>
+              </label>
+
+              <label className="setting toggle-row">
+                <span>Glow</span>
+                <input
+                  type="checkbox"
+                  checked={bubbleGlow}
+                  onChange={(event) => updateSetting({ bubbleGlow: event.target.checked })}
+                  aria-label="Bubble glow"
+                />
+              </label>
+
+              <label className="setting toggle-row">
+                <span>Wave motion</span>
+                <input
+                  type="checkbox"
+                  checked={bubbleJiggle}
+                  onChange={(event) => updateSetting({ bubbleJiggle: event.target.checked })}
+                  aria-label="Bubble wave motion"
+                />
+              </label>
 
               <label className="setting setting-select-row">
                 <span>Language</span>

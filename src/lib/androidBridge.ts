@@ -98,6 +98,9 @@ function parseSettings(raw: string | undefined, platform = 'android'): DesktopSe
     bubbleOpacity: 0.92,
     bubbleShape: 'rounded',
     bubbleColor: '',
+    bubbleIcon: 'waves',
+    bubbleGlow: true,
+    bubbleJiggle: true,
     autoUpdate: true,
     groqApiKey: '',
     language: '',
@@ -126,6 +129,10 @@ function parseSettings(raw: string | undefined, platform = 'android'): DesktopSe
           ? parsed.bubbleShape
           : fallback.bubbleShape,
       bubbleColor: typeof parsed.bubbleColor === 'string' ? parsed.bubbleColor : fallback.bubbleColor,
+      bubbleIcon: parsed.bubbleIcon === 'mic' ? 'mic' : fallback.bubbleIcon,
+      bubbleGlow: typeof parsed.bubbleGlow === 'boolean' ? parsed.bubbleGlow : fallback.bubbleGlow,
+      bubbleJiggle:
+        typeof parsed.bubbleJiggle === 'boolean' ? parsed.bubbleJiggle : fallback.bubbleJiggle,
       autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : fallback.autoUpdate,
       groqApiKey: cleanGroqKey(parsed.groqApiKey),
       language: normalizeLanguage(parsed.language),

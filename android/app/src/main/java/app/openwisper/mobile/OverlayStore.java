@@ -39,6 +39,9 @@ final class OverlayStore {
     private static final String KEY_BUBBLE_Y = "bubble_y";
     private static final String KEY_BUBBLE_SHAPE = "bubble_shape";
     private static final String KEY_BUBBLE_COLOR = "bubble_color";
+    private static final String KEY_BUBBLE_ICON = "bubble_icon";
+    private static final String KEY_BUBBLE_GLOW = "bubble_glow";
+    private static final String KEY_BUBBLE_JIGGLE = "bubble_jiggle";
     private static final String KEY_BUBBLE_ENABLED = "bubble_enabled";
     private static final String KEY_HISTORY = "history";
     private static final int HISTORY_LIMIT = 500;
@@ -47,6 +50,7 @@ final class OverlayStore {
     static final float DEFAULT_BUBBLE_OPACITY = 0.92f;
     static final String DEFAULT_BUBBLE_SHAPE = "rounded";
     static final String DEFAULT_BUBBLE_COLOR = "";
+    static final String DEFAULT_BUBBLE_ICON = "waves";
     static final String DEFAULT_ATRIUM_VOICE_LANG = "en-CA";
     private static final String[] ATRIUM_VOICE_LANGS = {
         "en-CA", "en-US", "en-GB", "fr-CA", "fr-FR", "es-ES", "de-DE", "hi-IN", "ar-SA", "zh-CN"
@@ -77,6 +81,19 @@ final class OverlayStore {
     static String bubbleColor(Context context) {
         String value = prefs(context).getString(KEY_BUBBLE_COLOR, DEFAULT_BUBBLE_COLOR);
         return value == null ? "" : value.trim();
+    }
+
+    static String bubbleIcon(Context context) {
+        String value = prefs(context).getString(KEY_BUBBLE_ICON, DEFAULT_BUBBLE_ICON);
+        return "mic".equals(value) ? "mic" : DEFAULT_BUBBLE_ICON;
+    }
+
+    static boolean bubbleGlow(Context context) {
+        return prefs(context).getBoolean(KEY_BUBBLE_GLOW, true);
+    }
+
+    static boolean bubbleJiggle(Context context) {
+        return prefs(context).getBoolean(KEY_BUBBLE_JIGGLE, true);
     }
 
     static boolean autoUpdate(Context context) {
@@ -206,6 +223,9 @@ final class OverlayStore {
             out.put("bubbleOpacity", (double) bubbleOpacity(context));
             out.put("bubbleShape", bubbleShape(context));
             out.put("bubbleColor", bubbleColor(context));
+            out.put("bubbleIcon", bubbleIcon(context));
+            out.put("bubbleGlow", bubbleGlow(context));
+            out.put("bubbleJiggle", bubbleJiggle(context));
             out.put("autoUpdate", autoUpdate(context));
             out.put("groqApiKey", groqApiKey(context));
             out.put("language", language(context));
@@ -258,6 +278,16 @@ final class OverlayStore {
                     String color = patch.optString("bubbleColor", bubbleColor(context)).trim();
                     if (color.length() > 32) color = color.substring(0, 32);
                     editor.putString(KEY_BUBBLE_COLOR, color);
+                }
+                if (patch.has("bubbleIcon")) {
+                    String icon = patch.optString("bubbleIcon", bubbleIcon(context)).trim().toLowerCase();
+                    editor.putString(KEY_BUBBLE_ICON, "mic".equals(icon) ? "mic" : DEFAULT_BUBBLE_ICON);
+                }
+                if (patch.has("bubbleGlow")) {
+                    editor.putBoolean(KEY_BUBBLE_GLOW, patch.optBoolean("bubbleGlow", true));
+                }
+                if (patch.has("bubbleJiggle")) {
+                    editor.putBoolean(KEY_BUBBLE_JIGGLE, patch.optBoolean("bubbleJiggle", true));
                 }
                 if (patch.has("autoUpdate")) {
                     editor.putBoolean(KEY_AUTO_UPDATE, patch.optBoolean("autoUpdate", true));
