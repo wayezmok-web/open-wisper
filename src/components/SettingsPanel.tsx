@@ -582,6 +582,9 @@ export function SettingsPanel() {
     bubbleOpacity?: number;
     bubbleShape?: string;
     bubbleColor?: string;
+    bubbleIcon?: string;
+    bubbleGlow?: boolean;
+    bubbleJiggle?: boolean;
   }): Promise<void> {
     setDesktop((previous) => (previous ? { ...previous, ...patch } : previous));
     if (!api?.setSettings) return;
@@ -1395,10 +1398,43 @@ export function SettingsPanel() {
                   </span>
                   <input
                     type="color"
-                    value={desktop.bubbleColor || '#1b2429'}
+                    value={desktop.bubbleColor || '#f4610a'}
                     onChange={(event) => void changeSetting({ bubbleColor: event.target.value })}
                     aria-label="Bubble color"
                   />
+                </label>
+                <label className="settings-field">
+                  <span className="settings-row">
+                    <span>Icon</span>
+                    <span className="settings-value">
+                      {desktop.bubbleIcon === 'mic' ? 'Mic' : 'Waves'}
+                    </span>
+                  </span>
+                  <select
+                    className="settings-select"
+                    value={desktop.bubbleIcon === 'mic' ? 'mic' : 'waves'}
+                    onChange={(event) => void changeSetting({ bubbleIcon: event.target.value })}
+                    aria-label="Bubble icon"
+                  >
+                    <option value="waves">Waves</option>
+                    <option value="mic">Mic</option>
+                  </select>
+                </label>
+                <label className="settings-check">
+                  <input
+                    type="checkbox"
+                    checked={desktop.bubbleGlow !== false}
+                    onChange={(event) => void changeSetting({ bubbleGlow: event.target.checked })}
+                  />
+                  <span>Glow</span>
+                </label>
+                <label className="settings-check">
+                  <input
+                    type="checkbox"
+                    checked={desktop.bubbleJiggle !== false}
+                    onChange={(event) => void changeSetting({ bubbleJiggle: event.target.checked })}
+                  />
+                  <span>Wave motion</span>
                 </label>
                 {desktop.bubbleColor && (
                   <button

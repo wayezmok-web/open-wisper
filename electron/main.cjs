@@ -54,6 +54,9 @@ const DEFAULT_SETTINGS = Object.freeze({
   bubbleOpacity: 0.92,
   bubbleShape: 'rounded',
   bubbleColor: '',
+  bubbleIcon: 'waves',
+  bubbleGlow: true,
+  bubbleJiggle: true,
   autoUpdate: true,
   groqApiKey: '',
   language: '',
@@ -178,6 +181,10 @@ function normalizeBubbleColor(value) {
   return /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : '';
 }
 
+function normalizeBubbleIcon(value) {
+  return value === 'mic' ? 'mic' : 'waves';
+}
+
 function normalizeGroqKey(value) {
   if (typeof value !== 'string') return '';
   let key = value.replace(/\\_/g, '_');
@@ -256,6 +263,11 @@ function loadSettings() {
       bubbleOpacity: normalizeOpacity(parsed.bubbleOpacity),
       bubbleShape: normalizeBubbleShape(parsed.bubbleShape),
       bubbleColor: normalizeBubbleColor(parsed.bubbleColor),
+      bubbleIcon: normalizeBubbleIcon(parsed.bubbleIcon),
+      bubbleGlow:
+        typeof parsed.bubbleGlow === 'boolean' ? parsed.bubbleGlow : DEFAULT_SETTINGS.bubbleGlow,
+      bubbleJiggle:
+        typeof parsed.bubbleJiggle === 'boolean' ? parsed.bubbleJiggle : DEFAULT_SETTINGS.bubbleJiggle,
       autoUpdate:
         typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
       groqApiKey: normalizeGroqKey(parsed.groqApiKey),
@@ -363,6 +375,9 @@ function rendererSettings() {
     bubbleOpacity: settings.bubbleOpacity,
     bubbleShape: settings.bubbleShape,
     bubbleColor: settings.bubbleColor,
+    bubbleIcon: settings.bubbleIcon,
+    bubbleGlow: settings.bubbleGlow,
+    bubbleJiggle: settings.bubbleJiggle,
     autoUpdate: settings.autoUpdate,
     groqApiKey: settings.groqApiKey,
     language: settings.language,
@@ -434,6 +449,27 @@ function setSettingPatch(patch) {
     const next = normalizeBubbleColor(patch.bubbleColor);
     if (next !== settings.bubbleColor) {
       settings.bubbleColor = next;
+      changed = true;
+    }
+  }
+  if (patch.bubbleIcon !== undefined) {
+    const next = normalizeBubbleIcon(patch.bubbleIcon);
+    if (next !== settings.bubbleIcon) {
+      settings.bubbleIcon = next;
+      changed = true;
+    }
+  }
+  if (patch.bubbleGlow !== undefined) {
+    const next = Boolean(patch.bubbleGlow);
+    if (next !== settings.bubbleGlow) {
+      settings.bubbleGlow = next;
+      changed = true;
+    }
+  }
+  if (patch.bubbleJiggle !== undefined) {
+    const next = Boolean(patch.bubbleJiggle);
+    if (next !== settings.bubbleJiggle) {
+      settings.bubbleJiggle = next;
       changed = true;
     }
   }

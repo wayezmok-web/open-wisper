@@ -6,6 +6,9 @@ declare global {
     bubbleOpacity: number;
     bubbleShape: string;
     bubbleColor: string;
+    bubbleIcon: string;
+    bubbleGlow: boolean;
+    bubbleJiggle: boolean;
     autoUpdate: boolean;
     groqApiKey: string;
     language: string;
@@ -136,6 +139,9 @@ declare global {
       bubbleOpacity?: number;
       bubbleShape?: string;
       bubbleColor?: string;
+      bubbleIcon?: string;
+      bubbleGlow?: boolean;
+      bubbleJiggle?: boolean;
       autoUpdate?: boolean;
       groqApiKey?: string;
       language?: string;
