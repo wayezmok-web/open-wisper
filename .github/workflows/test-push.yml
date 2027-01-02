@@ -1,0 +1,29 @@
+name: Test push
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Try push new branch
+        run: |
+          git config user.email "t@t.com"
+          git config user.name "t"
+          echo "test $(date)" > testpush.txt
+          git add testpush.txt
+          git commit -m "test push"
+          git checkout -b test/push-branch
+          if git push origin test/push-branch 2>&1; then
+            echo "NEW BRANCH PUSH OK"
+          else
+            echo "NEW BRANCH PUSH FAILED"
+            exit 1
+          fi
