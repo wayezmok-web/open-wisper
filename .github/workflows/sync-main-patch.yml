@@ -30,28 +30,9 @@ jobs:
           git add -A
           git commit -m "Bump version to 1.8.0"
           echo "COMMIT OK"
-      - name: Push
+      - name: Push to release branch
         run: |
           cd mainrepo
-          if git push origin main 2>/tmp/pusherr.txt; then
-            echo "PUSH OK"
-          else
-            echo "PUSH FAILED"
-            cat /tmp/pusherr.txt
-            git checkout -b debug/push-error
-            mkdir -p .debug
-            cp /tmp/pusherr.txt .debug/pusherr.txt
-            git add -A
-            git commit -m "Push error report" || true
-            git push origin debug/push-error || echo "debug push failed"
-            exit 1
-          fi
-      - name: Cleanup sync files
-        if: always()
-        run: |
-          cd mainrepo
-          rm -f .sync/patch.b64
-          rm -f .github/workflows/sync-main-patch.yml
-          git add -A
-          git commit -m "Remove sync patch files" || echo "nothing to commit"
-          git push origin main || echo "cleanup push failed"
+          git checkout -b release/1.8.0
+          git push origin release/1.8.0
+          echo "PUSH OK"
